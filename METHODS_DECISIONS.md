@@ -1991,4 +1991,8 @@ A full validation before every block was too much for infants.
   the first three infant sessions (MWB004, MWB006) crashed at a block break; the movie's soundtrack plays
   through PsychoPy's movie audio while all other sound uses sounddevice. The once-per-session attention getter
   at startup is unchanged.
+- **2026-12-01: center check removed.** Both crashes happened inside the center check (MWB004 session log: last
+  line "Running validation iteration 1/2" after "experimenter chose CenterCheck"); 2 of 3 center checks crashed,
+  0 of ~12 full validations. Blocks 1 and 3 now start with no break screen and no check; block 2 keeps the break
+  screen and full validation (SPACE validate only, C recalibrate first).
 - Infant pass criteria for the 5-point check stay separate from kids/adults, as before.

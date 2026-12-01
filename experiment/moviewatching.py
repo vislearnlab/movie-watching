@@ -565,27 +565,19 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
             except Exception as e:
                 log_exception(logger, e, f"flushing data before trial {trial_id}")
                 
-        if trial['within_block_trial_index'] == 0 and not first_trial:
+        # Infants: no break or check before odd blocks (center check crashed sessions); block 2 gets the full check
+        if trial['within_block_trial_index'] == 0 and not first_trial and (not baby_experiment or int(trial['block_index']) % 2 == 0):
             logger.info(f"Block validation at trial {trial_id}")
-            center_only = False
             if not baby_experiment:
                 choice = block_break_screen(controller, int(trial['block_index']), n_blocks)
-            elif int(trial['block_index']) % 2 == 0:
-                choice = infant_break_screen(controller, "SPACE: Check calibration only     C: Recalibrate & check", ('space', 'c'))
-            elif not getattr(controller, "last_calibration_passed", False):
-                # Center check only if the last calibration passed; otherwise redo calibration + validation
-                infant_break_screen(controller, "Last calibration failed     SPACE: Recalibrate & check", ('space',))
-                choice = 'c'
             else:
-                # Infants: center-only check before odd blocks; block 0 and even blocks get the full check
-                choice = infant_break_screen(controller, "SPACE: Center check     C: Recalibrate & check", ('space', 'c'))
-                center_only = choice == 'space'
+                choice = infant_break_screen(controller, "SPACE: Check calibration only     C: Recalibrate & check", ('space', 'c'))
             validate_only = choice != 'c'
-            what = "CenterCheck" if center_only else "ValidateOnly" if validate_only else "Recalibrate"
+            what = "ValidateOnly" if validate_only else "Recalibrate"
             controller.record_event(f"Block_Break_Trial{trial_id}_{what}")
             logger.info(f"Block break before trial {trial_id}: experimenter chose {what}")
             try:
-                calibration_routine(controller, CALIPOINTS, CALISTIMS, CALIB_SOUND, VALID_SOUND, calib_event=f"block_validation_trial{trial['total_trial_index']}", mode="later", skip_first_calibration=validate_only, shuffle_points=shuffle_points, baby_experiment=baby_experiment, center_only=center_only)
+                calibration_routine(controller, CALIPOINTS, CALISTIMS, CALIB_SOUND, VALID_SOUND, calib_event=f"block_validation_trial{trial['total_trial_index']}", mode="later", skip_first_calibration=validate_only, shuffle_points=shuffle_points, baby_experiment=baby_experiment)
                 if mock:
                     controller.eyetracker.subscribe_to(controller.tr.EYETRACKER_GAZE_DATA, controller._on_gaze_data, as_dictionary=True)
             except Exception as e:
