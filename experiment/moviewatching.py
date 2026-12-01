@@ -172,25 +172,19 @@ def block_break_screen(controller, blocks_done, n_blocks, title="Great job!",
             return pressed[0]
 
 
-def infant_break_screen(controller, grabber_path, hint, keys):
-    """Looping attention getter + small experimenter hint (infants can't read); returns the key pressed."""
+def infant_break_screen(controller, hint, keys):
+    """Blank screen + small experimenter hint (no attention-getter movie: it crashed sessions); returns the key pressed."""
     win = controller.win
-    grabber = MovieStim(win, grabber_path, size=[600, 600], units='pix', loop=True)
     hint_stim = visual.TextStim(win, text=hint, pos=(0, -480), height=22, color=[-0.3, -0.3, -0.3], units="pix")
-    grabber.play()
     event.clearEvents()
-    try:
-        while True:
-            grabber.draw()
-            hint_stim.draw()
-            win.flip()
-            pressed = event.getKeys(keyList=list(keys) + ['escape'])
-            if 'escape' in pressed:
-                controller.confirm_quit()
-            elif pressed:
-                return pressed[0]
-    finally:
-        grabber.stop()
+    while True:
+        hint_stim.draw()
+        win.flip()
+        pressed = event.getKeys(keyList=list(keys) + ['escape'])
+        if 'escape' in pressed:
+            controller.confirm_quit()
+        elif pressed:
+            return pressed[0]
 
 def calibration_routine(controller, CALIPOINTS, CALISTIMS, CALIB_SOUND, VALID_SOUND, calib_event, mode="initial", skip_first_calibration=False, shuffle_points=True, baby_experiment=False, center_only=False):
     global logger, config_data
@@ -425,7 +419,6 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
     CALIB_DIR = STIM_DIR / 'calibration'
     CALIB_SOUND = os.path.join(CALIB_DIR, 'upchime.wav')  # per-point chime, same as PILL
     VALID_SOUND = os.path.join(CALIB_DIR, 'upchime.wav')
-    GRABBER = f"{STIM_DIR}/ag/Attentiongrabber.mp4"
     CALISTIMS = [
         f"{CALIB_DIR}/{x}" for x in os.listdir(CALIB_DIR)
         if x.endswith('.png') and not x.startswith('.')
@@ -578,14 +571,14 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
             if not baby_experiment:
                 choice = block_break_screen(controller, int(trial['block_index']), n_blocks)
             elif int(trial['block_index']) % 2 == 0:
-                choice = infant_break_screen(controller, GRABBER, "SPACE: Check calibration only     C: Recalibrate & check", ('space', 'c'))
+                choice = infant_break_screen(controller, "SPACE: Check calibration only     C: Recalibrate & check", ('space', 'c'))
             elif not getattr(controller, "last_calibration_passed", False):
                 # Center check only if the last calibration passed; otherwise redo calibration + validation
-                infant_break_screen(controller, GRABBER, "Last calibration failed     SPACE: Recalibrate & check", ('space',))
+                infant_break_screen(controller, "Last calibration failed     SPACE: Recalibrate & check", ('space',))
                 choice = 'c'
             else:
                 # Infants: center-only check before odd blocks; block 0 and even blocks get the full check
-                choice = infant_break_screen(controller, GRABBER, "SPACE: Center check     C: Recalibrate & check", ('space', 'c'))
+                choice = infant_break_screen(controller, "SPACE: Center check     C: Recalibrate & check", ('space', 'c'))
                 center_only = choice == 'space'
             validate_only = choice != 'c'
             what = "CenterCheck" if center_only else "ValidateOnly" if validate_only else "Recalibrate"

@@ -1987,4 +1987,8 @@ A full validation before every block was too much for infants.
 - **Break screen:** no "Great job!" screens (infants can't read). The attention getter
   (`stimuli/ag/Attentiongrabber.mp4`) plays until the experimenter presses a key, so they can check in before
   calibration/validation starts.
+  **2026-11-30: attention getter removed from the break screen** (blank screen + experimenter hint). Two of
+  the first three infant sessions (MWB004, MWB006) crashed at a block break; the movie's soundtrack plays
+  through PsychoPy's movie audio while all other sound uses sounddevice. The once-per-session attention getter
+  at startup is unchanged.
 - Infant pass criteria for the 5-point check stay separate from kids/adults, as before.
