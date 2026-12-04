@@ -92,6 +92,10 @@ MAX_INVALID_FRAC = 0.8
 # longer matches the live experiment's own threshold.
 MAX_CALIBRATION_DEG = 2.0
 
+# Calibration accuracy = mean over the best N of the 5 validation targets (METHODS_DECISIONS.md, 2026-12-04): same
+# 2 deg threshold for every group, but kids may drop their worst target and infants their worst two.
+CALIBRATION_TARGETS = {"adults": 5, "kids": 4, "infants": 3}
+
 # Individual fixations more than this fraction interpolated (I2MC's
 # fracinterped -- see run_i2mc_on_trial) are dropped from the output CSV,
 # same treatment as fixations shorter than minFixDur: I2MC already discards a
@@ -155,11 +159,16 @@ EXCLUSION_REASON_CODES = {"calibration_deg": 1, "invalid_frac": 2}
 
 # ── parameter code ──────────────────────────────────────────────────────────
 
-def full_param_set(max_invalid_frac: float, max_calibration_deg: float, max_fracinterped: float) -> dict:
-    """All parameters that affect fixation output, for hashing and logging."""
-    return dict(I2MC_OPTIONS, xres=XRES, yres=YRES, freq=FREQ,
-                max_invalid_frac=max_invalid_frac, max_calibration_deg=max_calibration_deg,
-                max_fracinterped=max_fracinterped)
+def full_param_set(max_invalid_frac: float, max_calibration_deg: float, max_fracinterped: float,
+                   calibration_targets: int = 5) -> dict:
+    """All parameters that affect fixation output, for hashing and logging. calibration_targets enters only when
+    below 5, so all-target runs (adults) keep their earlier code."""
+    params = dict(I2MC_OPTIONS, xres=XRES, yres=YRES, freq=FREQ,
+                  max_invalid_frac=max_invalid_frac, max_calibration_deg=max_calibration_deg,
+                  max_fracinterped=max_fracinterped)
+    if calibration_targets < 5:
+        params["calibration_targets"] = calibration_targets
+    return params
 
 
 def compute_param_code(params: dict) -> str:
@@ -212,10 +221,35 @@ def read_csv_multi_encoding(path: str) -> pd.DataFrame | None:
 # ── block calibration (mirrors scripts/preprocessing/qc/dataQC_check.py's ──
 # parse_validation_summary + map_blocks_to_validations)
 
-def attempt_calibration(row, max_deg: float = MAX_CALIBRATION_DEG) -> tuple:
-    """(degrees, eyes) for one validation attempt's mean row: both-eye average, or the
-    accepted eye alone only when that average fails (METHODS_DECISIONS.md, 2026-11-03)."""
+def attempt_points(validation_summary_df: pd.DataFrame) -> list:
+    """Point rows of each attempt, aligned with its mean row (each mean row is followed by its own points)."""
+    out, cur = [], None
+    for _, row in validation_summary_df.iterrows():
+        if row["point"] == "mean":
+            cur = []
+            out.append(cur)
+        elif cur is not None and str(row["point"]).startswith("Point"):
+            cur.append(row)
+    return [pd.DataFrame(c) for c in out]
+
+
+def best_targets(points: pd.DataFrame, eyes: list, n_targets: int) -> float:
+    """Mean of the n_targets most accurate recorded targets (per-target accuracy averaged over eyes); all of them
+    when no more than n_targets were recorded."""
+    per_target = points[[f"Mean_accuracy_degrees_{e}" for e in eyes]].mean(axis=1, skipna=False).dropna()
+    return per_target.nsmallest(n_targets).mean() if len(per_target) else float("nan")
+
+
+def attempt_calibration(row, max_deg: float = MAX_CALIBRATION_DEG, points: pd.DataFrame | None = None,
+                        n_targets: int = 5) -> tuple:
+    """(degrees, eyes) for one validation attempt: both-eye average, or the accepted eye alone only when that
+    average fails (METHODS_DECISIONS.md, 2026-11-03). n_targets < 5 uses the best n_targets targets from points."""
     eyes = row.get("eyes_used")
+    if n_targets < 5 and points is not None and len(points):
+        deg = best_targets(points, ["left", "right"], n_targets)
+        if eyes in ("left", "right") and not round(deg, 2) <= max_deg:
+            return best_targets(points, [eyes], n_targets), eyes
+        return deg, "both"
     deg = (row["Mean_accuracy_degrees_left"] + row["Mean_accuracy_degrees_right"]) / 2
     if eyes in ("left", "right") and not round(deg, 2) <= max_deg:
         return row[f"Mean_accuracy_degrees_{eyes}"], eyes
@@ -223,7 +257,7 @@ def attempt_calibration(row, max_deg: float = MAX_CALIBRATION_DEG) -> tuple:
 
 
 def compute_trial_calibration(trial_order_df: pd.DataFrame, validation_summary_df: pd.DataFrame,
-                              max_deg: float = MAX_CALIBRATION_DEG) -> dict:
+                              max_deg: float = MAX_CALIBRATION_DEG, n_targets: int = 5) -> dict:
     """total_trial_index -> (degrees, eyes) from the most recent calibration before that clip.
 
     Each validation routine (last attempt counts) applies from the clip its label names:
@@ -235,6 +269,7 @@ def compute_trial_calibration(trial_order_df: pd.DataFrame, validation_summary_d
     before any validation get (None, "both").
     """
     mean_rows = validation_summary_df[validation_summary_df["point"] == "mean"]
+    points = attempt_points(validation_summary_df)
     last = {}  # routine -> (session position of its last attempt, applies-from clip, (deg, eyes))
     seen_later = False
     for pos, (_, row) in enumerate(mean_rows.iterrows()):
@@ -251,7 +286,7 @@ def compute_trial_calibration(trial_order_df: pd.DataFrame, validation_summary_d
         else:
             continue
         seen_later = seen_later or not step.startswith("pre_validation")
-        last[step.rsplit("_", 1)[0]] = (pos, start, attempt_calibration(row, max_deg))
+        last[step.rsplit("_", 1)[0]] = (pos, start, attempt_calibration(row, max_deg, points[pos], n_targets))
 
     routines = sorted(last.values())
     trial_calibration = {}
@@ -265,7 +300,7 @@ def compute_trial_calibration(trial_order_df: pd.DataFrame, validation_summary_d
 
 
 def compute_block_calibration(trial_order_df: pd.DataFrame, validation_summary_df: pd.DataFrame,
-                              max_deg: float = MAX_CALIBRATION_DEG) -> dict:
+                              max_deg: float = MAX_CALIBRATION_DEG, n_targets: int = 5) -> dict:
     """Calibration accuracy and eyes to analyze for each block_index, from
     the last validation attempt before that block started (block 0 uses the
     last pre_validation attempt; later blocks use the last attempt of
@@ -282,7 +317,9 @@ def compute_block_calibration(trial_order_df: pd.DataFrame, validation_summary_d
     matching validation.
     """
     mean_rows = validation_summary_df[validation_summary_df["point"] == "mean"]
-    val_cal = {row["validation_step"]: attempt_calibration(row, max_deg) for _, row in mean_rows.iterrows()}
+    points = attempt_points(validation_summary_df)
+    val_cal = {row["validation_step"]: attempt_calibration(row, max_deg, points[pos], n_targets)
+               for pos, (_, row) in enumerate(mean_rows.iterrows())}
 
     def attempt_num(step):
         return int(step.rsplit("_", 1)[1])
@@ -469,7 +506,8 @@ def process_group(group_dir: str, group_label: str, group_output_dir: str, code:
         if files["validation_summary"] is not None:
             val_summary_df = read_csv_multi_encoding(files["validation_summary"])
             if val_summary_df is not None and "point" in val_summary_df.columns:
-                trial_calibration = compute_trial_calibration(trial_order, val_summary_df, max_calibration_deg)
+                trial_calibration = compute_trial_calibration(trial_order, val_summary_df, max_calibration_deg,
+                                                              CALIBRATION_TARGETS.get(group_label, 5))
                 calibration_unknown = False
 
         # Skip trials whose output file already exists, without paying to
@@ -629,18 +667,19 @@ def main():
                              "instead of every video in their trial order")
     args = parser.parse_args()
 
-    params = full_param_set(args.max_invalid_frac, args.max_calibration_deg, args.max_fracinterped)
-    code = compute_param_code(params)
     is_repro = args.seed is not None
     base_seed = args.seed if is_repro else secrets.randbits(32)
-    run_code = f"{code}_REP" if is_repro else code
-    print(f"Parameter code for this run: {code}"
-          + (f" (reproducibility run: files use {run_code}, seed={base_seed})" if is_repro
-             else f" (seed={base_seed})"))
 
     total_video_matches = 0
     for group_label in (g.strip() for g in args.groups.split(",")):
-        print(f"\nProcessing {group_label}...")
+        # Code is per group: calibration_targets differs by group
+        params = full_param_set(args.max_invalid_frac, args.max_calibration_deg, args.max_fracinterped,
+                                CALIBRATION_TARGETS.get(group_label, 5))
+        code = compute_param_code(params)
+        run_code = f"{code}_REP" if is_repro else code
+        print(f"\nProcessing {group_label}... parameter code {code}"
+              + (f" (reproducibility run: files use {run_code}, seed={base_seed})" if is_repro
+                 else f" (seed={base_seed})"))
         processed_pids, exclusions, video_matches = process_group(
             os.path.join(args.raw_dir, group_label),
             group_label,

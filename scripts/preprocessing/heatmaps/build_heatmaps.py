@@ -15,8 +15,6 @@ Outputs
 Usage
 -----
     python scripts/preprocessing/heatmaps/build_heatmaps.py
-    python scripts/preprocessing/heatmaps/build_heatmaps.py --fixation_dir data/local_cache/fixations \
-        --output_dir data/local_cache/heatmaps --log_dir data/local_cache/heatmaps/log-files --groups adults
 """
 
 import argparse
@@ -30,6 +28,7 @@ import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "analysis"))
+from staging import FIXATION_CODES, stage  # noqa: E402
 from gaze_tiles import build_participant_arrays, closed_form_tile_values  # noqa: E402
 from tile_pooling import CENTERS, N_COLS, PATCH_PX  # noqa: E402
 
@@ -90,25 +89,27 @@ def heatmap_rows(fix: pd.DataFrame, segs: pd.DataFrame, sigma_px: float) -> pd.D
 
 def main():
     ap = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument("--fixation_dir", type=Path, default=PROJECT_ROOT / "data" / "preprocessed" / "fixations")
+    ap.add_argument("--fixation_dir", type=Path, default=None, help="default: staged copy of the server fixation files")
     ap.add_argument("--output_dir", type=Path, default=PROJECT_ROOT / "data" / "preprocessed" / "heatmaps")
     ap.add_argument("--log_dir", type=Path, default=PROJECT_ROOT / "data" / "preprocessed" / "log-files")
-    ap.add_argument("--fixation_code", default="f329476c")
+    ap.add_argument("--fixation_code", default=None, help="default: the group's code in staging.FIXATION_CODES")
     ap.add_argument("--groups", default="adults")
     ap.add_argument("--sigma_px", type=float, default=46.0)
     ap.add_argument("--max_fixation_ms", type=float, default=2000.0, help="drop longer fixations before mapping")
     ap.add_argument("--overwrite", action="store_true")
     args = ap.parse_args()
 
-    params = param_set(args.fixation_code, args.sigma_px, args.max_fixation_ms)
-    code = compute_code(params)
     segs = segment_table(pd.read_csv(CUTS_PATH))
-    print(f"Heat map code for this run: {code}")
     for group in (g.strip() for g in args.groups.split(",")):
+        fixation_code = args.fixation_code or FIXATION_CODES[group]
+        params = param_set(fixation_code, args.sigma_px, args.max_fixation_ms)
+        code = compute_code(params)
+        print(f"[{group}] fixation code {fixation_code} -> heat map code {code}")
         out_dir = args.output_dir / group
         out_dir.mkdir(parents=True, exist_ok=True)
         done = []
-        for path in sorted((args.fixation_dir / group).glob(f"*_{args.fixation_code}.csv")):
+        fix_dir = args.fixation_dir / group if args.fixation_dir else stage("fixations", group, fixation_code)
+        for path in sorted(fix_dir.glob(f"*_{fixation_code}.csv")):
             pid, video = path.stem.split("_", 1)[0], path.stem.split("_", 1)[1].rsplit("_", 1)[0]
             out = out_dir / f"{pid}_{video}_{code}.csv"
             if (out.exists() and not args.overwrite) or video not in DURATIONS:

@@ -1,7 +1,7 @@
 """
-Per-block QC for named participants: calibration accuracy, eyes analyzed, inclusion (I2MC's <= 2 deg rule,
-METHODS_DECISIONS.md 2026-11-03), and % usable gaze. Also writes the validation samples and angular rings
-that plot_participant_qc.R draws on the validation screen.
+Per-block QC for named participants: calibration accuracy, eyes analyzed, inclusion (I2MC's <= 2 deg rule over the
+group's best N targets, METHODS_DECISIONS.md 2026-11-03 and 2026-12-04), and % usable gaze. Also writes the validation
+samples and angular rings that plot_participant_qc.R draws on the validation screen.
 
 Raw files are copied from data/raw/<group>/<PID>/ to data/local_cache/qc_raw/<group>/<PID>/ and read from there.
 
@@ -102,7 +102,7 @@ def block_qc(pid, group, pdir, cfg):
         vs, _ = bf.backfill_file(files["validation_summary"], cfg, baby=group == "infants")  # in memory only
     tro = pd.read_csv(files["trial_order"])
     gaze = i2mc.read_csv_multi_encoding(files["gaze"])
-    cal = i2mc.compute_block_calibration(tro, vs)
+    cal = i2mc.compute_block_calibration(tro, vs, n_targets=i2mc.CALIBRATION_TARGETS.get(group, 5))
     steps = used_steps(tro, vs)
     means = vs[vs["point"] == "mean"].drop_duplicates("validation_step", keep="last").set_index("validation_step")
 
@@ -177,8 +177,9 @@ def main():
             continue
         qc, trials, vs, _, files = block_qc(pid, group, pdir, cfg)
         trials.to_csv(os.path.join(OUT_DIR, f"{pid}_trial_qc.csv"), index=False)
-        qc = qc.merge(point_accuracy(vs, qc).groupby("block_index")["point_deg"].max().rename("worst_point_deg"),
-                      on="block_index", how="left")
+        pa = point_accuracy(vs, qc).groupby("block_index")["point_deg"]
+        qc = qc.merge(pa.max().rename("worst_point_deg"), on="block_index", how="left")
+        qc = qc.merge(pa.count().rename("n_points"), on="block_index", how="left")
         qc.to_csv(os.path.join(OUT_DIR, f"{pid}_block_qc.csv"), index=False)
         samples = validation_samples(pid, files, qc).merge(point_accuracy(vs, qc), on=["block_index", "target_x", "target_y"], how="left")
         samples.to_csv(os.path.join(OUT_DIR, f"{pid}_validation_samples.csv"), index=False)

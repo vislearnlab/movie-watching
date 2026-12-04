@@ -1782,7 +1782,7 @@ Exclusions happen at four levels, from finest to coarsest. Each level only remov
 
 | Level | Rule | Where | Effect |
 |---|---|---|---|
-| Block | Calibration error ≤ 2° on the analyzed eye(s), from the last validation before the block (both eyes if their average passes, else the experiment-accepted eye; 2026-11-03 entry) | `i2mc_fixations.py` (`MAX_CALIBRATION_DEG = 2.0`) | No fixation files for that block's movies |
+| Block | Calibration error ≤ 2° on the analyzed eye(s), from the last validation before the block (both eyes if their average passes, else the experiment-accepted eye; 2026-11-03 entry). Error = mean of all 5 targets (adults), best 4 (kids), best 3 (infants); 2026-12-04 entry | `i2mc_fixations.py` (`MAX_CALIBRATION_DEG = 2.0`) | No fixation files for that block's movies |
 | Movie | Dropped if > 80% of its samples have no valid analyzed eye | `i2mc_fixations.py` (`MAX_INVALID_FRAC = 0.8`) | No fixation file for that movie |
 | Participant | Fixation files for ≥ 2 movies after the two rules above | `gaze_tiles.eligible_pids` (`MIN_MOVIES = 2`); also `calc_isc_fixations.py`, `isc_analysis.qmd` | Participant dropped from every analysis |
 | Segment | Analysis-specific minimums (e.g. information gain: ≥ 3 fixations per participant × segment; within/between: `MIN_WINDOWS`) | each analysis | Participant skipped for that segment only |
@@ -1996,3 +1996,22 @@ A full validation before every block was too much for infants.
   0 of ~12 full validations. Blocks 1 and 3 now start with no break screen and no check; block 2 keeps the break
   screen and full validation (SPACE validate only, C recalibrate first).
 - Infant pass criteria for the 5-point check stay separate from kids/adults, as before.
+
+## 2026-12-04 — Calibration accuracy: best 5 / 4 / 3 targets for adults / kids / infants
+
+Same threshold for every group (calibration error ≤ 2°), but the error is averaged over fewer targets for younger
+viewers: adults all 5 validation targets, kids the best 4, infants the best 3.
+
+- **Why kids drop one target rather than get a higher threshold:** dropping the worst target rescues kids with one
+  particularly bad target but not kids whose accuracy is bad across the board, which is what we want. Raising the
+  threshold would let the second group in too.
+- **Infants:** best 3, the rule Tori and AJ settled on for infant calibration in her routine; it carries over to MWB.
+- **Implementation:** `CALIBRATION_TARGETS = {"adults": 5, "kids": 4, "infants": 3}` in `i2mc_fixations.py`. Each
+  target's error is averaged over the analyzed eye(s) and the best N targets are averaged; the eye rule (both eyes
+  first, else the accepted eye; 2026-11-03 entry) is unchanged. A validation with N or fewer recorded targets is
+  averaged over the ones it has, as before. `participant_block_qc.py` applies the same rule.
+- **Fixation codes are now per group:** the target count enters the parameter hash only when it is below 5, so adults
+  keep `f329476c`; kids are `adaaf833`, infants `3c91b8ca`.
+- **Effect (kids, blocks kept out of 28):** Frank 19 → 22, Pixar 19 → 21, Sesame 17 → 21, Slow 19 → 22. Figure:
+  `figures/QC/kids_block_calibration.png`.
+
