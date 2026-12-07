@@ -43,6 +43,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "analysis"))
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "preprocessing" / "stimulus_prep"))
 
+from staging import stage  # noqa: E402
 from gaze_tiles import DISPLAY_H, DISPLAY_W, build_participant_arrays, load_video_fixations  # noqa: E402
 from patch_grid import compute_patch_grid  # noqa: E402
 
@@ -65,7 +66,7 @@ BLOCKS = {
     "slow_animals": "slow", "slow_hands": "slow", "slow_inanimate": "slow", "slow_people": "slow",
 }
 
-FIXATION_DIR = PROJECT_ROOT / "data" / "local_cache" / "fixations" / "adults"
+FIXATION_DIR = stage("fixations", "adults", "f329476c")
 CUTS_PATH = PROJECT_ROOT / "annotations" / "scene-cuts" / "all_clips_cuts_frame_corrected.csv"  # see METHODS_DECISIONS 2026-10-24
 OUTPUT_PATH = PROJECT_ROOT / "data" / "results" / "entropy_by_segment" / "entropy_by_segment.csv"
 

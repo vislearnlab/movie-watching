@@ -33,7 +33,6 @@ data/results/concordance/isc_fixation_timecourse.csv -- one row per window:
 Usage
 -----
     python scripts/analysis/calc_isc_timecourse.py \\
-        --fixation_dir data/local_cache/fixations/adults \\
         --param_code f329476c --duration_s 150.15
 """
 
@@ -48,6 +47,7 @@ import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from staging import stage  # noqa: E402
 from gaze_tiles import load_video_fixations  # noqa: E402 (same loader/population)
 
 
@@ -80,8 +80,8 @@ def main():
         description="Windowed fixation-position ISC (Python port of isc_analysis.qmd Part 7).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--fixation_dir", required=True,
-                         help="LOCAL COPY of the adult I2MC fixation CSVs directory (never the server mount).")
+    parser.add_argument("--fixation_dir", default=None,
+                         help="LOCAL COPY of the adult fixation CSVs (default: staged copy of the server files).")
     parser.add_argument("--param_code", required=True)
     parser.add_argument("--video", default="pixar_birds")
     parser.add_argument("--duration_s", type=float, required=True)
@@ -104,7 +104,8 @@ def main():
     results_dir = Path(args.results_dir) if args.results_dir else PROJECT_ROOT / "data" / "results" / "concordance"
     results_dir.mkdir(parents=True, exist_ok=True)
 
-    fix_df = load_video_fixations(Path(args.fixation_dir), args.video, args.param_code)
+    fix_df = load_video_fixations(Path(args.fixation_dir) if args.fixation_dir else stage("fixations", "adults", args.param_code),
+                                  args.video, args.param_code)
     pids = sorted(fix_df["pid"].unique())
     print(f"{len(pids)} participants, bin_ms={args.bin_ms}")
 

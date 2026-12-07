@@ -28,6 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "analysis"))
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "preprocessing" / "stimulus_prep"))
 
+from staging import stage  # noqa: E402
 from gaze_tiles import (  # noqa: E402
     DISPLAY_H, DISPLAY_W, build_participant_arrays, load_video_fixations,
 )
@@ -61,7 +62,7 @@ def main():
     p.add_argument("--out_path", required=True)
     p.add_argument("--label", default="", help="Extra text for the HUD (e.g. entropy value).")
     p.add_argument("--code", default="f329476c")
-    p.add_argument("--fixation_dir", default="data/local_cache/fixations/adults")
+    p.add_argument("--fixation_dir", default=None, help="default: staged copy of the server fixation files")
     p.add_argument("--stimuli_dir", default="stimuli/main_blocks")
     p.add_argument("--window_s", type=float, default=1.0)
     p.add_argument("--step_s", type=float, default=0.25)
@@ -90,7 +91,8 @@ def main():
     info = probe_video(str(video_path))
     fps = info["fps"]
 
-    fix_df = load_video_fixations(PROJECT_ROOT / args.fixation_dir, args.video, args.code)
+    fix_df = load_video_fixations(PROJECT_ROOT / args.fixation_dir if args.fixation_dir else stage("fixations", "adults", args.code),
+                                  args.video, args.code)
     pid_arrays = build_participant_arrays(fix_df)
     pids = sorted(pid_arrays)
 

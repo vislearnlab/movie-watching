@@ -28,7 +28,6 @@ figures/checks/fixation_density_by_patch.png -- the current grid's circular patc
 Usage
 -----
     python scripts/decision_making/plot_fixation_density_by_patch.py \\
-        --fixation_dir data/local_cache/fixations/adults \\
         --participant_summary_path data/local_cache/participant_summary.csv \\
         --param_code f329476c
 """
@@ -43,8 +42,10 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "preprocessing" / "stimulus_prep"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
 import _video_utils as vu  # noqa: E402
 from patch_grid import compute_patch_grid, px_per_degree  # noqa: E402
+from staging import stage  # noqa: E402
 
 
 def load_adult_fixations(fixation_dir: Path, param_code: str, participant_summary_path: Path) -> pd.DataFrame:
@@ -139,8 +140,8 @@ def main():
         description="Adult fixation density by circular patch, on the current (final) patch grid.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--fixation_dir", required=True,
-                         help="LOCAL COPY of the adult I2MC fixation CSVs directory (never the server mount).")
+    parser.add_argument("--fixation_dir", default=None,
+                         help="LOCAL COPY of the adult fixation CSVs (default: staged copy of the server files).")
     parser.add_argument("--participant_summary_path", required=True,
                          help="LOCAL COPY of participant_summary.csv.")
     parser.add_argument("--param_code", required=True,
@@ -166,7 +167,8 @@ def main():
     results_dir.mkdir(parents=True, exist_ok=True)
     checks_dir.mkdir(parents=True, exist_ok=True)
 
-    fix_df = load_adult_fixations(Path(args.fixation_dir), args.param_code, Path(args.participant_summary_path))
+    fix_df = load_adult_fixations(Path(args.fixation_dir) if args.fixation_dir else stage("fixations", "adults", args.param_code),
+                                  args.param_code, Path(args.participant_summary_path))
 
     patch_centers_df, grid_info = compute_patch_grid(args.patch_diameter_px, args.patch_n_cols,
                                                        args.display_width, args.display_height)

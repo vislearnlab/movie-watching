@@ -23,6 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "analysis"))
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "preprocessing" / "stimulus_prep"))
 
+from staging import stage  # noqa: E402
 from gaze_tiles import (  # noqa: E402
     DISPLAY_H, DISPLAY_W, build_participant_arrays, closed_form_tile_values, load_video_fixations,
 )
@@ -45,7 +46,7 @@ BLOCK_VIDEOS = {"frank": [], "sesame": [], "pixar": []}
 for v, b in BLOCKS.items():
     BLOCK_VIDEOS[b].append(v)
 
-FIXATION_DIR = PROJECT_ROOT / "data" / "local_cache" / "fixations" / "adults"
+FIXATION_DIR = stage("fixations", "adults", "f329476c")
 CUTS_PATH = PROJECT_ROOT / "annotations" / "scene-cuts" / "all_clips_cuts_frame_corrected.csv"  # see METHODS_DECISIONS 2026-10-24
 OUTPUT_PATH = PROJECT_ROOT / "data" / "results" / "entropy_by_segment" / "entropy_outlier_sensitivity.csv"
 

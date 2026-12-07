@@ -18,10 +18,11 @@ from PIL import Image, ImageDraw
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "analysis"))
 
+from staging import stage  # noqa: E402
 from gaze_tiles import DISPLAY_H, DISPLAY_W, build_participant_arrays, load_video_fixations  # noqa: E402
 from video_overlay import density_field, open_frame_writer, probe_video, read_frame  # noqa: E402
 
-FIXATION_DIR = PROJECT_ROOT / "data" / "local_cache" / "fixations" / "adults"
+FIXATION_DIR = stage("fixations", "adults", "f329476c")
 STIMULI_DIR = PROJECT_ROOT / "stimuli" / "main_blocks"
 OUT_DIR = PROJECT_ROOT / "figures" / "presentations" / "group_gaze"
 OUT_W, OUT_H = 1280, 720

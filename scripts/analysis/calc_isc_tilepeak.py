@@ -42,6 +42,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "analysis"))
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "preprocessing" / "stimulus_prep"))
 
+from staging import stage  # noqa: E402
 from gaze_tiles import DISPLAY_H, DISPLAY_W, build_participant_arrays, closed_form_tile_values, load_video_fixations  # noqa: E402
 from patch_grid import compute_patch_grid  # noqa: E402
 
@@ -65,7 +66,7 @@ BLOCKS = {
     "slow_animals": "slow", "slow_hands": "slow", "slow_inanimate": "slow", "slow_people": "slow",
 }
 
-FIXATION_DIR = PROJECT_ROOT / "data" / "local_cache" / "fixations" / "adults"
+FIXATION_DIR = stage("fixations", "adults", "f329476c")
 OUTPUT_PATH = PROJECT_ROOT / "data" / "results" / "isc" / "isc_tilepeak.csv"
 
 centers, _ = compute_patch_grid(240, 15, DISPLAY_W, DISPLAY_H)  # 2026-10-22: moved from 180px to 240px (50% overlap)
