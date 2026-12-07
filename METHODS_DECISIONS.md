@@ -2015,3 +2015,53 @@ viewers: adults all 5 validation targets, kids the best 4, infants the best 3.
 - **Effect (kids, blocks kept out of 28):** Frank 19 → 22, Pixar 19 → 21, Sesame 17 → 21, Slow 19 → 22. Figure:
   `figures/QC/kids_block_calibration.png`.
 
+
+## 2026-12-03 — IG rerun: feature maps read at tile centers; gaze from heat-map files
+
+- **Feature values = the map's value at each tile center**, not an average over the tile (tiles are 240 px circles).
+  Motion and saliency: segment-mean map blurred (sigma = 46 px) and read at the 120 tile centers (`--pooling map`,
+  `data/results/{motion,saliency}_map/`). Meaning: each DeepMeaning rating fills its circle (240 px fine, 479 px
+  coarse), overlapping circles are averaged, the map is blurred (sigma 46 / 92 px) and read at the tile centers
+  (`load_features.circle_map_matrix`). Replaces the patch-center point smoothing (2026-10-23 entry). Schematic checked
+  by the user: `figures/checks/feature_map_schematic_sesameus_1_seg15.png`.
+- **Gaze read from the per-participant heat-map files** (`data/preprocessed/heatmaps`, adults 35dfef47) via staging.
+  63 adults.
+- **Face taken out of the IG feature set** for this rerun (`config.FEATURES`).
+
+## 2026-12-04 — Kids scored against the adult map (adult-likeness)
+
+- **Kids:** 26 (heat maps 77cfeb90 on fixations adaaf833, ≥ 2 movies; MWK005 kept, MWK015 out).
+- **Design** (`kids_adult_reference.py`, redesigned): floor = the kid floor; ceiling = (1 − λ) × adult mean gaze + λ ×
+  kid floor, λ fit on kids leave-one-clip-out; feature curves refit on adult gaze with the kid floor underneath
+  (`feature_models.run`, suffix `_kidfloor`). The model asks how well adult-derived maps predict kids' gaze beyond where
+  kids look in general. Replaces the 2026-10-23 "Kids, adult reference" design (adult floor, adult λ, adult curves).
+- **Result (cuts):** ceiling 1.18 bits; all three 27.1% of ceiling.
+
+## 2026-12-04 — Negative-ceiling trial rule removed
+
+- The rule (drop a participant × clip whose mean ceiling is < 0; 2026-10-23 entry) stood in for calibration
+  screening, which is now done upstream in I2MC (block rule, 2026-11-05 and 2026-12-04 entries). Removed everywhere:
+  config flag, `exclusions.py`, the filter in `common.load_gaze`.
+- **Result (cuts) without the rule:** adults ceiling 1.251 bits, all three 25.5%; kids (kid reference) 1.219, 25.5%;
+  kids against the adult map 1.179, 27.1%.
+
+## 2026-12-04 — Participant inclusion: heat maps as written by I2MC + ≥ 2 movies, everywhere
+
+- Every analysis uses the participants and movies I2MC wrote heat maps for (calibration screened upstream, most recent
+  calibration per clip) and `gaze_tiles.eligible_pids` (≥ 2 movies).
+- `calc_gaze_convergence.load_heatmaps` no longer re-checks block QC itself; that check ignored mid-block
+  recalibrations and dropped MW001 and MW062 Sesame. Reran convergence (adults and kids, cuts and slow_chopped),
+  kid-to-adult similarity, meaning/saliency by gaze tiles and shared vs. convergence.
+- **Archived** (broken by the tile-center change): `calc_gaze_feature_rank`, `calc_meaning_saliency_correlation` (+ R) →
+  `scripts/analysis/archive/feature_correlation/`; `compare_feature_resolution` (+ R) → `archive/feature_resolution/`.
+
+## 2026-12-07 — Kid IG: segments where all three single-feature models are negative are excluded
+
+- **Rule:** drop a segment when salience, motion and semantics IG (each averaged over the segment's kids) are all < 0.
+  Applied in the kids-against-the-adult-map analyses (`bootstrap_ci.py --exclude all3neg`).
+- **Excluded (cuts, 9 of 181):** frank_play 11, pixar_birds 12 and 34, sesameindia_1 18, sesameus_1 7, 11 and 18,
+  sesameus_2 12, slow_animals 1. slow_chopped: 10 of 245.
+- **Standard kid waterfall for slides:** cuts, kids against the adult map, these segments excluded, one dot per kid
+  (`figures/information_gain/kids/ig_ci_waterfall_cuts_kids_adultref_excl_all3neg_participant.png`): salience 14.6%,
+  motion 22.8%, semantics 21.5%, all three 28.3% of ceiling; shared 21.7%, unique salience −3.4%, motion +4.8%,
+  semantics +5.2%.
