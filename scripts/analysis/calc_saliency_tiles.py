@@ -1,6 +1,7 @@
 """
-Per-tile low-level visual saliency (cv2.saliency.StaticSaliencySpectralResidual), on the same
-120-tile grid, box-pooled over each DeepMeaning 240px patch footprint (tile_pooling.py). See METHODS_DECISIONS.md.
+Per-tile low-level visual saliency (cv2.saliency; FineGrained by default, --algo), on the same
+120-tile grid, blurred (sigma=46 display px) and sampled at each tile center (default), raw center pixel, or
+box-pooled over each DeepMeaning 240px patch footprint (--pooling box) (tile_pooling.py). See METHODS_DECISIONS.md.
 
 Usage:
     python scripts/analysis/calc_saliency_tiles.py --clip pixar_birds --sanity-check
@@ -22,11 +23,12 @@ import sys  # noqa: E402
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "preprocessing" / "stimulus_prep"))
 from patch_grid import compute_patch_grid  # noqa: E402
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "analysis"))
-from tile_pooling import tile_box_means  # noqa: E402
+from tile_pooling import tile_box_means, tile_center_map_values, tile_center_values  # noqa: E402
 
 STIMULI_DIR = PROJECT_ROOT / "stimuli" / "main_blocks"
 OUT_DIR = PROJECT_ROOT / "data" / "results" / "saliency"
 FIGURE_DIR = PROJECT_ROOT / "figures" / "checks"
+POOL = {"map": tile_center_map_values, "center": tile_center_values, "box": tile_box_means}
 
 WINDOW_S = 0.5
 N_COLS, N_ROWS = 15, 8
@@ -55,7 +57,7 @@ ALGOS = {
 }
 
 
-def compute_saliency_windows(video: str, algo: str) -> tuple[np.ndarray, dict]:
+def compute_saliency_windows(video: str, algo: str, pooling: str) -> tuple[np.ndarray, dict]:
     video_path = STIMULI_DIR / f"{video}.mp4"
     info = get_video_info(video_path)
     fps = info["fps"]
@@ -74,7 +76,7 @@ def compute_saliency_windows(video: str, algo: str) -> tuple[np.ndarray, dict]:
         if not ok:
             break
         _, sal_map = sal.computeSaliency(frame)
-        tile_sal = tile_box_means(sal_map)
+        tile_sal = POOL[pooling](sal_map)
 
         t_s = frame_idx / fps
         frame_t.append(t_s)
@@ -132,11 +134,15 @@ def main():
     parser.add_argument("--clip", required=True)
     parser.add_argument("--algo", choices=list(ALGOS), default="fine_grained")
     parser.add_argument("--sanity-check", action="store_true")
-    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument("--pooling", choices=list(POOL), default="map",
+                        help="map = blurred map (sigma=46) at each tile center; center = raw pixel at each tile center; box = mean over the 240px square")
+    parser.add_argument("--out-dir", type=Path, default=None, help=f"default: {OUT_DIR}[_center]")
     args = parser.parse_args()
+    tag = "" if args.pooling == "box" else f"_{args.pooling}"
+    args.out_dir = args.out_dir or OUT_DIR.with_name(f"saliency{tag}")
 
     print(f"Computing saliency ({args.algo}) for {args.clip}...")
-    sal_vecs, info, frame_t, frame_vecs = compute_saliency_windows(args.clip, args.algo)
+    sal_vecs, info, frame_t, frame_vecs = compute_saliency_windows(args.clip, args.algo, args.pooling)
     print(f"{args.clip}: {sal_vecs.shape[0]} windows, {sal_vecs.shape[1]} tiles")
 
     n_windows = sal_vecs.shape[0]
@@ -149,14 +155,14 @@ def main():
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     algo_tag = "" if args.algo == "fine_grained" else f"_{args.algo}"
-    out_path = args.out_dir / f"{args.clip}_saliency_tiles{algo_tag}.csv"
+    out_path = args.out_dir / f"{args.clip}_saliency{tag}_tiles{algo_tag}.csv"
     df.to_csv(out_path, index=False)
     print(f"Saved {out_path}")
 
     fdf = pd.DataFrame(frame_vecs, columns=tile_cols)
     fdf.insert(0, "frame_time_s", frame_t)
     fdf.insert(0, "video", args.clip)
-    frame_path = args.out_dir / f"{args.clip}_saliency_tiles{algo_tag}_frames.csv"
+    frame_path = args.out_dir / f"{args.clip}_saliency{tag}_tiles{algo_tag}_frames.csv"
     fdf.to_csv(frame_path, index=False)
     print(f"Saved {frame_path}")
 

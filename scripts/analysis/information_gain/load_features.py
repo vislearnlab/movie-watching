@@ -1,10 +1,10 @@
 """
-Per-segment 120-tile feature vectors. Patch values (240px box means for motion/saliency, DeepMeaning
-ratings for meaning) are averaged over the segment's frames, plotted at their patch centers,
-Gaussian-smoothed (normalized weighted average; fine sigma=46, coarse meaning sigma=92), and sampled
-at the 120 tile centers. Face is already a blurred face mask (sigma=46) sampled at the tile centers
-(calc_face_tiles.py), so it is only segment-averaged, not smoothed again. Cached as a long table: smoothed unscaled columns (saliency_raw, motion_raw,
-face_raw, meaning_fine, meaning_coarse) plus the scaled saliency, motion, meaning, face used by the models.
+Per-segment 120-tile feature vectors, all read as values of a smooth map at the tile centers. Motion/saliency: per-pixel
+maps blurred (sigma=46) and sampled at the tile centers (calc_*_tiles.py --pooling map). Face: blurred face mask sampled
+at the tile centers (calc_face_tiles.py). Meaning: each DeepMeaning rating fills its patch circle (240px fine, 479px
+coarse), overlapping circles averaged per pixel, blurred (fine sigma=46, coarse sigma=92, over covered pixels only) and
+sampled at the tile centers. All are averaged over the segment's frames. Cached as a long table: unscaled columns
+(saliency_raw, motion_raw, face_raw, meaning_fine, meaning_coarse) plus the scaled saliency, motion, meaning, face used by the models.
 
 Usage: python scripts/analysis/information_gain/load_features.py
 """
@@ -24,15 +24,24 @@ TILE_COLS = [f"tile_{i:03d}" for i in range(120)]
 TILE_XY = CENTERS[["center_x", "center_y"]].to_numpy()  # display px
 
 
-def point_smoothing_matrix(points_xy: np.ndarray, sigma: float) -> np.ndarray:
-    """(120, n_points): value at each tile center = Gaussian-weighted average of values plotted at points_xy."""
-    d2 = ((TILE_XY[:, None, :] - points_xy[None, :, :]) ** 2).sum(-1)
-    w = np.exp(-d2 / (2 * sigma ** 2))
-    return w / w.sum(axis=1, keepdims=True)
+def circle_map_matrix(points_xy: np.ndarray, diameter: float, sigma: float, scale: float = 0.5) -> np.ndarray:
+    """(120, n_points): ratings at points_xy -> circle overlap-average map, blurred over covered pixels, at tile centers."""
+    w, h = int(1920 * scale), int(1080 * scale)
+    xx, yy = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
+    cov = np.stack([(xx - x * scale) ** 2 + (yy - y * scale) ** 2 <= (diameter * scale / 2) ** 2 for x, y in points_xy])
+    n = cov.sum(0)
+    share = cov / np.maximum(n, 1)  # each covering circle's share of a pixel's average
+    s = sigma * scale
+    kx = np.exp(-(np.arange(w)[None, :] + 0.5 - TILE_XY[:, [0]] * scale) ** 2 / (2 * s ** 2))  # (120, w)
+    ky = np.exp(-(np.arange(h)[None, :] + 0.5 - TILE_XY[:, [1]] * scale) ** 2 / (2 * s ** 2))  # (120, h)
+    num = np.einsum("th,phw,tw->tp", ky, share, kx, optimize=True)
+    den = np.einsum("th,hw,tw->t", ky, (n > 0).astype(float), kx)
+    return num / den[:, None]
 
 
 def frame_feature(clip: str, name: str) -> tuple[np.ndarray, np.ndarray] | None:
-    path = C.FEATURE_TILE_DIR / name / f"{clip}_{name}_tiles_frames.csv"
+    d = C.FEATURE_DIRS[name]
+    path = C.FEATURE_TILE_DIR / d / f"{clip}_{d}_tiles_frames.csv"
     if not path.exists():
         return None
     df = pd.read_csv(path)
@@ -76,24 +85,24 @@ def meaning_frames(raw: dict) -> dict:
     return out
 
 
-def build(segment_set: str) -> pd.DataFrame:
-    segs = segment_table(segment_set)
+def build(segment_set: str, segs: pd.DataFrame | None = None) -> pd.DataFrame:
+    segs = segment_table(segment_set) if segs is None else segs
     raw_meaning = {c: r for c in C.CLIPS if (r := load_meaning_raw(c)) is not None}
     meaning = meaning_frames(raw_meaning)
-    w_fine = point_smoothing_matrix(TILE_XY, C.SIGMA_FEATURE_FINE)
+    w_fine = circle_map_matrix(TILE_XY, C.MEANING_FINE_PATCH, C.SIGMA_FEATURE_FINE)
     nan120 = np.full(120, np.nan)
     rows = []
     for clip in C.CLIPS:
         sal, mot, face = frame_feature(clip, "saliency"), frame_feature(clip, "motion"), frame_feature(clip, "face")
         m = meaning.get(clip)
-        w_coarse = point_smoothing_matrix(m[3], C.SIGMA_FEATURE_COARSE) if m else None
+        w_coarse = circle_map_matrix(m[3], C.MEANING_COARSE_PATCH, C.SIGMA_FEATURE_COARSE) if m else None
         for seg in segs[segs.video == clip].itertuples():
             s, e = seg.seg_start_s, seg.seg_end_s
-            # Segment-mean patch values -> plotted at centers, smoothed, sampled (linear, so order doesn't matter); face pre-smoothed.
+            # Segment means of tile-center map values; meaning ratings -> circle map (linear, so order doesn't matter).
             sv, mv, fv = segment_mean(sal, s, e), segment_mean(mot, s, e, needs_prev=True), segment_mean(face, s, e)
-            vec = dict(saliency=w_fine @ sv if sv is not None else nan120,
-                       motion=w_fine @ mv if mv is not None else nan120,
-                       face=fv if fv is not None else nan120,  # already smoothed (calc_face_tiles.py)
+            vec = dict(saliency=sv if sv is not None else nan120,
+                       motion=mv if mv is not None else nan120,
+                       face=fv if fv is not None else nan120,
                        meaning_fine=w_fine @ segment_mean((m[0], m[1]), s, e) if m else nan120,
                        meaning_coarse=w_coarse @ segment_mean((m[0], m[2]), s, e) if m else nan120)
             rows.append(pd.DataFrame(dict(segment_set=segment_set, video=clip, seg_idx=seg.seg_idx,

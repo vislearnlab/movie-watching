@@ -9,19 +9,9 @@ TILE_COLS = [f"tile_{i:03d}" for i in range(120)]
 UNIFORM = np.full(120, 1 / 120)
 
 
-def excluded_trials_path(segment_set: str):
-    return C.RESULTS_DIR / f"excluded_trials_{segment_set}.csv"
-
-
-def load_gaze(segment_set: str, apply_exclusions: bool = True) -> pd.DataFrame:
+def load_gaze(segment_set: str) -> pd.DataFrame:
     df = pd.read_parquet(C.CACHE_DIR / f"gaze_{segment_set}.parquet")
-    df = df[df.n_fix >= C.MIN_FIXATIONS]
-    if apply_exclusions and C.EXCLUDE_NEGATIVE_CEILING:
-        path = excluded_trials_path(segment_set)
-        assert path.exists(), f"{path} missing: run exclusions.py first"
-        ex = pd.read_csv(path)
-        df = df[~df.set_index(["video", "participant"]).index.isin(ex.set_index(["video", "participant"]).index)]
-    return df.reset_index(drop=True)
+    return df[df.n_fix >= C.MIN_FIXATIONS].reset_index(drop=True)
 
 
 def log_lik(g: np.ndarray, q: np.ndarray) -> np.ndarray:

@@ -35,6 +35,36 @@ def _box_bounds(src_w: int, src_h: int) -> tuple:
     return x0, x1, y0, y1
 
 
+def tile_center_values(img_map: np.ndarray) -> np.ndarray:
+    """(H, W) map in source-frame pixels -> (120,) row-major values of the pixel at each tile center."""
+    h, w = img_map.shape
+    x = np.clip(np.round(CENTERS["center_x"].to_numpy() * w / DISPLAY_W).astype(int), 0, w - 1)
+    y = np.clip(np.round(CENTERS["center_y"].to_numpy() * h / DISPLAY_H).astype(int), 0, h - 1)
+    return img_map[y, x].astype(np.float64)
+
+
+MAP_SIGMA_PX = 46.0  # display px, same as gaze and face smoothing
+
+
+@lru_cache(maxsize=None)
+def _center_kernels(src_w: int, src_h: int) -> tuple:
+    # Separable Gaussian evaluated at the tile centers; zero outside the frame (as in calc_face_tiles.py).
+    s = MAP_SIGMA_PX * src_w / DISPLAY_W
+    ux, ix = np.unique(CENTERS["center_x"].to_numpy() * src_w / DISPLAY_W, return_inverse=True)
+    uy, iy = np.unique(CENTERS["center_y"].to_numpy() * src_h / DISPLAY_H, return_inverse=True)
+    norm = 1 / (np.sqrt(2 * np.pi) * s)
+    kx = norm * np.exp(-(np.arange(src_w)[None, :] - ux[:, None]) ** 2 / (2 * s ** 2))
+    ky = norm * np.exp(-(np.arange(src_h)[None, :] - uy[:, None]) ** 2 / (2 * s ** 2))
+    return kx, ky, ix, iy
+
+
+def tile_center_map_values(img_map: np.ndarray) -> np.ndarray:
+    """(H, W) map in source-frame pixels -> (120,) values of the Gaussian-blurred (sigma=46 display px) map at each tile center."""
+    h, w = img_map.shape
+    kx, ky, ix, iy = _center_kernels(w, h)
+    return (ky @ img_map.astype(np.float64) @ kx.T)[iy, ix]
+
+
 def tile_box_means(img_map: np.ndarray) -> np.ndarray:
     """(H, W) map in source-frame pixels -> (120,) row-major tile means."""
     h, w = img_map.shape

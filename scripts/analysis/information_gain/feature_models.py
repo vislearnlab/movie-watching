@@ -96,13 +96,16 @@ def weighted_segment_gaze(cells: pd.DataFrame, gaze_mat: np.ndarray) -> dict:
     return out
 
 
-def run(segment_set: str, variant: str, rng: np.random.Generator, n_knots: int = C.N_KNOTS, suffix: str = ""):
+def run(segment_set: str, variant: str, rng: np.random.Generator, n_knots: int = C.N_KNOTS, suffix: str = "",
+        floor_gaze: pd.DataFrame | None = None, floors: pd.DataFrame | None = None):
+    """floor_gaze/floors: fit on this group's gaze but under another group's floor (kids_adult_reference.py)."""
     nonlin, beta = VARIANTS[variant]
     gaze = load_gaze(segment_set)
     cells = pd.read_parquet(C.CACHE_DIR / f"ceiling_{segment_set}.parquet")[["video", "seg_idx", "participant"]]
     gaze = gaze.merge(cells, on=["video", "seg_idx", "participant"])  # exactly the ceiling's cells
-    sums, counts = clip_sums(gaze)
-    floors = pd.read_parquet(C.CACHE_DIR / f"floor_{segment_set}.parquet").set_index("video")
+    sums, counts = clip_sums(gaze if floor_gaze is None else floor_gaze)
+    if floors is None:
+        floors = pd.read_parquet(C.CACHE_DIR / f"floor_{segment_set}.parquet").set_index("video")
     feats = pd.read_csv(C.CACHE_DIR / f"features_{segment_set}.csv")
 
     preds, curves = [], []

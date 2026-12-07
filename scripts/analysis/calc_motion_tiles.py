@@ -1,5 +1,6 @@
 """
-Per-tile optical-flow motion magnitude, box-pooled over each DeepMeaning 240px patch footprint
+Per-tile optical-flow motion magnitude, blurred (sigma=46 display px) and sampled at each tile center (default), raw center pixel, or
+box-pooled over each DeepMeaning 240px patch footprint (--pooling box)
 (tile_pooling.py). See METHODS_DECISIONS.md for method rationale (global-motion subtraction, box- vs.
 Gaussian-pooling, fps normalization).
 
@@ -23,11 +24,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "preprocessing" / "stimulus_prep"))
 from patch_grid import compute_patch_grid  # noqa: E402
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "analysis"))
-from tile_pooling import tile_box_means  # noqa: E402
+from tile_pooling import tile_box_means, tile_center_map_values, tile_center_values  # noqa: E402
 
 STIMULI_DIR = PROJECT_ROOT / "stimuli" / "main_blocks"
 OUT_DIR = PROJECT_ROOT / "data" / "results" / "motion"
 FIGURE_DIR = PROJECT_ROOT / "figures" / "checks"
+POOL = {"map": tile_center_map_values, "center": tile_center_values, "box": tile_box_means}
 
 WINDOW_S = 0.5  # matches calc_within_between_cosine.py
 N_COLS, N_ROWS = 15, 8  # matches the 120-tile gaze grid (compute_patch_grid(240, 15, ...))
@@ -50,7 +52,7 @@ def get_video_info(video_path: Path) -> dict:
                 duration=float(info["duration"]))
 
 
-def compute_motion_windows(video: str) -> tuple[np.ndarray, dict]:
+def compute_motion_windows(video: str, pooling: str) -> tuple[np.ndarray, dict]:
     """Returns (motion_vecs, info); motion_vecs is (n_windows, 120), row-major tile order."""
     video_path = STIMULI_DIR / f"{video}.mp4"
     info = get_video_info(video_path)
@@ -78,7 +80,7 @@ def compute_motion_windows(video: str) -> tuple[np.ndarray, dict]:
         global_dx, global_dy = np.median(flow[..., 0]), np.median(flow[..., 1])
         residual_dx, residual_dy = flow[..., 0] - global_dx, flow[..., 1] - global_dy
         mag = np.sqrt(residual_dx ** 2 + residual_dy ** 2) * fps  # px/frame -> px/second
-        tile_mag = tile_box_means(mag)
+        tile_mag = POOL[pooling](mag)
 
         t_s = frame_idx / fps
         frame_t.append(t_s)
@@ -144,11 +146,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--clip", required=True)
     parser.add_argument("--sanity-check", action="store_true")
-    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument("--pooling", choices=list(POOL), default="map",
+                        help="map = blurred map (sigma=46) at each tile center; center = raw pixel at each tile center; box = mean over the 240px square")
+    parser.add_argument("--out-dir", type=Path, default=None, help=f"default: {OUT_DIR}[_center]")
     args = parser.parse_args()
+    tag = "" if args.pooling == "box" else f"_{args.pooling}"
+    args.out_dir = args.out_dir or OUT_DIR.with_name(f"motion{tag}")
 
     print(f"Computing optical flow for {args.clip}...")
-    motion_vecs, info, frame_t, frame_vecs = compute_motion_windows(args.clip)
+    motion_vecs, info, frame_t, frame_vecs = compute_motion_windows(args.clip, args.pooling)
     print(f"{args.clip}: {motion_vecs.shape[0]} windows, {motion_vecs.shape[1]} tiles, "
           f"fps={info['fps']:.3f}, n_frames={info['n_frames']}")
 
@@ -161,14 +167,14 @@ def main():
     df.insert(0, "video", args.clip)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = args.out_dir / f"{args.clip}_motion_tiles.csv"
+    out_path = args.out_dir / f"{args.clip}_motion{tag}_tiles.csv"
     df.to_csv(out_path, index=False)
     print(f"Saved {out_path}")
 
     fdf = pd.DataFrame(frame_vecs, columns=tile_cols)
     fdf.insert(0, "frame_time_s", frame_t)
     fdf.insert(0, "video", args.clip)
-    frame_path = args.out_dir / f"{args.clip}_motion_tiles_frames.csv"
+    frame_path = args.out_dir / f"{args.clip}_motion{tag}_tiles_frames.csv"
     fdf.to_csv(frame_path, index=False)
     print(f"Saved {frame_path}")
 

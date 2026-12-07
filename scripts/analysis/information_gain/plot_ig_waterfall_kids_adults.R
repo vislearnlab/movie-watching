@@ -1,10 +1,10 @@
 ## plot_ig_waterfall_kids_adults.R
 ## Adults vs kids, all blocks combined: (A) each model's information gain explained (% of ceiling) and (B) the
 ## shared -> unique -> all-three waterfall, adults and kids side by side. Each group scored on its own pipeline
-## (own floor, curves and ceiling). Whiskers = segment-bootstrap 95% CIs from bootstrap_ci.py --unit segment.
+## (own floor, curves and ceiling); --ref adults = kids scored against the adult map (kids_adult_reference.py). Whiskers = 95% CIs from bootstrap_ci.py (--unit participant by default, or segment).
 ##
-## Output: figures/information_gain/kids_vs_adults/ig_waterfall_kids_adults_<set>_<variant>[_faceclips][_<block>].png
-## Usage:  Rscript scripts/analysis/information_gain/plot_ig_waterfall_kids_adults.R [--set cuts --variant knots_floor --block pixar --subset faceclips]
+## Output: figures/information_gain/kids_vs_adults/ig_waterfall_kids_adults_<set>_<variant>[_faceclips][_<block>][_adultref].png
+## Usage:  Rscript scripts/analysis/information_gain/plot_ig_waterfall_kids_adults.R [--set cuts --variant knots_floor --block pixar --subset faceclips --ref adults --unit segment]
 
 suppressPackageStartupMessages({
   library(dplyr)
@@ -21,6 +21,10 @@ BLOCK <- if ("--block" %in% a) a[match("--block", a) + 1] else NULL  # one block
 SUBSET <- if ("--subset" %in% a) a[match("--subset", a) + 1] else "all"
 STAG <- if (SUBSET == "all") "" else paste0("_", SUBSET)  # bootstrap_ci.py --subset
 FEATS <- if (SUBSET == "all") "SMX" else "SMXF"
+UNIT <- if ("--unit" %in% a) a[match("--unit", a) + 1] else "participant"  # bootstrap resampling unit
+UTAG <- if (UNIT == "participant") "" else paste0("_", UNIT)  # bootstrap_ci.py file naming
+REF <- if ("--ref" %in% a) a[match("--ref", a) + 1] else "kids"  # adults: kids bar from bootstrap_<set>_kids_adultref[_<unit>].csv
+RTAG <- if (REF == "adults") "_adultref" else ""
 ALL_LABEL <- if (FEATS == "SMX") "all three" else "all four"
 OUT_DIR <- here("figures", "information_gain", "kids_vs_adults")
 COLORS <- c(saliency = "#1e4c7c", motion = "#357a76", meaning = "#f09937", face = "#b5459b", shared = "#8a8984", all = "white")  # slide colors (face as in plot_information_gain.R)
@@ -29,8 +33,12 @@ GROUPS <- c(adults = "", kids = "kids")
 ALPHA <- c(adults = 1, kids = 0.45)  # kids = lighter tint of the same feature color
 DX <- 0.19  # half-gap between the adult and kid bar
 
+boot_path <- function(g, tag) {
+  if (g == "kids" && REF == "adults") return(here("data", "results", "information_gain", sprintf("bootstrap_%s_kids_adultref%s%s%s.csv", SET, STAG, UTAG, tag)))
+  here("data", "results", "information_gain", GROUPS[[g]], sprintf("bootstrap_%s_%s%s%s%s.csv", SET, VARIANT, STAG, UTAG, tag))
+}
 b <- bind_rows(lapply(names(GROUPS), function(g)
-  read_csv(here("data", "results", "information_gain", GROUPS[[g]], sprintf("bootstrap_%s_%s%s_segment%s.csv", SET, VARIANT, STAG, if (is.null(BLOCK)) "" else "_by_block")),
+  read_csv(boot_path(g, if (is.null(BLOCK)) "" else "_by_block"),
            show_col_types = FALSE) |> filter(if (is.null(BLOCK)) TRUE else group == BLOCK) |> mutate(who = g))) |>
   mutate(across(c(estimate, lo, hi), ~ 100 * .x), who = factor(who, names(GROUPS)), off = if_else(who == "adults", -DX, DX))
 
@@ -91,21 +99,23 @@ waterfall_pair <- function(b, title, ymax, ylab = NULL, ymin = NULL) {
 pB <- waterfall_pair(b, sprintf("B. How the %s model breaks down", ALL_LABEL), YMAX)
 
 n_of <- function(g) {  # participants, from plot_data.py's group table
-  d <- read_csv(here("data", "results", "information_gain", GROUPS[[g]], sprintf("plotdata_groups_%s_%s%s.csv", SET, VARIANT, STAG)),
+  f <- if (g == "kids" && REF == "adults") sprintf("plotdata_groups_%s_kids_adultref%s.csv", SET, STAG) else sprintf("plotdata_groups_%s_%s%s.csv", SET, VARIANT, STAG)
+  d <- read_csv(here("data", "results", "information_gain", if (g == "kids" && REF == "adults") "" else GROUPS[[g]], f),
                 show_col_types = FALSE)
   d$n_participants[d$facet_type == "overall"][1]
 }
 n_adults <- n_of("adults"); n_kids <- n_of("kids")
+PIPE <- if (REF == "adults") "adults on their own pipeline; kids scored against the adult map (kid floor, adult curves refit on the kid floor, ceiling = adult mean gaze)" else "each group scored on its own pipeline (own floor, curves and ceiling)"
 WHICH <- if (SUBSET == "faceclips") " Face clips only (8)." else ""
 p <- pA + pB + plot_layout(widths = c(1, 1.35), guides = "collect") &
   theme(legend.position = "top", legend.justification = "left")
 p <- p + plot_annotation(caption = sprintf(paste0(
-  "Left bar = adults (%d), right bar = kids (%d); each group scored on its own pipeline (own floor, curves and ceiling), %s.\n",
-  "%% of ceiling = group's average information gain / group's average ceiling. Whiskers = 95%% CI, bootstrap over segments (2,000 draws). Unchopped segments.%s"), n_adults, n_kids,
-  if (is.null(BLOCK)) "all blocks combined" else sprintf("%s block only (%d segments)", BLOCK, b$n_segments[b$who == "kids"][1]), WHICH),
+  "Left bar = adults (%d), right bar = kids (%d); %s,\n%s. ",
+  "%% of ceiling = group's average information gain / group's average ceiling. Whiskers = 95%% CI, bootstrap over %ss (2,000 draws). Unchopped segments.%s"), n_adults, n_kids, PIPE,
+  if (is.null(BLOCK)) "all blocks combined" else sprintf("%s block only (%d segments)", BLOCK, b$n_segments[b$who == "kids"][1]), UNIT, WHICH),
   theme = theme(plot.caption = element_text(color = INK2, size = 10, hjust = 0)))
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
-out <- file.path(OUT_DIR, sprintf("ig_waterfall_kids_adults_%s_%s%s%s.png", SET, VARIANT, STAG, if (is.null(BLOCK)) "" else paste0("_", BLOCK)))
+out <- file.path(OUT_DIR, sprintf("ig_waterfall_kids_adults_%s_%s%s%s%s.png", SET, VARIANT, STAG, if (is.null(BLOCK)) "" else paste0("_", BLOCK), RTAG))
 ggsave(out, p, width = if (FEATS == "SMX") 13 else 15, height = 5.8, dpi = 200, bg = "white")
 cat("Saved", out, "\n")
 
@@ -115,7 +125,7 @@ GROUPINGS <- list(block = list(levs = c("frank", "pixar", "sesame", "slow"), tag
                                   note = "adult quadrant (median split on adult within/between; same segments for kids)"))
 for (by in names(GROUPINGS)) {
   G <- GROUPINGS[[by]]
-  paths <- sapply(names(GROUPS), function(g) here("data", "results", "information_gain", GROUPS[[g]], sprintf("bootstrap_%s_%s%s_segment%s.csv", SET, VARIANT, STAG, G$tag)))
+  paths <- sapply(names(GROUPS), function(g) boot_path(g, G$tag))
   if (!all(file.exists(paths))) next
   bb <- bind_rows(lapply(names(GROUPS), function(g)
     read_csv(paths[[g]],
@@ -131,10 +141,10 @@ for (by in names(GROUPINGS)) {
   p4 <- wrap_plots(panels, ncol = 2) + plot_layout(guides = "collect") &
     theme(legend.position = "top", legend.justification = "left")
   p4 <- p4 + plot_annotation(caption = sprintf(paste0(
-    "Left bar = adults (%d), right bar = kids (%d); each group scored on its own pipeline (own floor, curves and ceiling). Grouped by %s.\n",
-    "%% of ceiling = group's average information gain / group's average ceiling. Whiskers = 95%% CI, bootstrap over segments within the group (2,000 draws). Unchopped segments.%s"),
-    n_adults, n_kids, G$note, WHICH), theme = theme(plot.caption = element_text(color = INK2, size = 10, hjust = 0)))
-  out4 <- file.path(OUT_DIR, sprintf("ig_waterfall_kids_adults%s_%s_%s%s.png", G$tag, SET, VARIANT, STAG))
+    "Left bar = adults (%d), right bar = kids (%d); %s. Grouped by %s.\n",
+    "%% of ceiling = group's average information gain / group's average ceiling. Whiskers = 95%% CI, bootstrap over %ss within the group (2,000 draws). Unchopped segments.%s"),
+    n_adults, n_kids, PIPE, G$note, UNIT, WHICH), theme = theme(plot.caption = element_text(color = INK2, size = 10, hjust = 0)))
+  out4 <- file.path(OUT_DIR, sprintf("ig_waterfall_kids_adults%s_%s_%s%s%s.png", G$tag, SET, VARIANT, STAG, RTAG))
   ggsave(out4, p4, width = if (FEATS == "SMX") 14 else 16, height = 10.5, dpi = 200, bg = "white")
   cat("Saved", out4, "\n")
 }

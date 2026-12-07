@@ -21,17 +21,16 @@ DURATIONS = {  # ffprobe, same as calc_entropy_by_segment.py
 }
 
 CV_UNIT = "clip"  # leave-one-clip-out for floor, epsilon, lambda, feature parameters
-FEATURES = ["saliency", "motion", "meaning", "face"]  # face added 2026-10-24 (see METHODS_DECISIONS)
+FEATURES = ["saliency", "motion", "meaning"]  # face (2026-11-06) taken out for now, 2026-12-03
 ABBR = {"saliency": "S", "motion": "M", "meaning": "X", "face": "F"}
 ALL = "".join(ABBR[f] for f in FEATURES)  # the all-features mixture
 FACE_CLIPS = ["frank_complex", "frank_play", "pixar_birds", "sesameindia_1", "sesameindia_2", "sesameus_1", "sesameus_2", "slow_people"]
-SUBSETS = {"": ("SMX", None), "_faceclips": ("SMXF", FACE_CLIPS), "_allclips4": ("SMXF", None)}  # output tag suffix: (features, clips); None = all clips
+SUBSETS = {"": ("SMX", None)}  # output tag suffix: (features, clips); None = all clips. Face subsets (_faceclips, _allclips4: SMXF) off for now
 FEATURE_SCALING = "corpus"  # joint [0, 1] rescale across all segments (Kümmerer 2015); "segment_z" = alternative
 NONLINEARITY = "knots"  # 20 equidistant knots, monotone piecewise-linear (Kümmerer 2015); "exp" = comparison
 N_KNOTS = 20
 SHUFFLE_ACROSS_CLIPS = True  # shuffled-feature control pairs each segment with one from a different clip
 MIN_OTHERS_CEILING = 3
-EXCLUDE_NEGATIVE_CEILING = True  # drop participant x clip trials with mean ceiling < 0 (exclusions.py, unfiltered data)
 FLOOR_BETA = 1.0
 LOG_BASE = 2
 
@@ -39,17 +38,16 @@ LOG_BASE = 2
 SIGMA_PX = 46.0
 MAX_FIXATION_MS = 2000.0
 MIN_FIXATIONS = 3  # per participant x segment; fewer -> excluded (counts reported)
-FIXATION_PARAM_CODE = "f329476c"
+FIXATION_PARAM_CODE = "f329476c"  # adults; per-group codes in staging.FIXATION_CODES / HEATMAP_CODES
 
 # Inputs
-FIXATION_DIR = PROJECT_ROOT / "data" / "local_cache" / "fixations" / GROUP
-KIDS_FIXATION_DIR = PROJECT_ROOT / "data" / "local_cache" / "fixations" / "kids"
 CUTS_PATH = PROJECT_ROOT / "annotations" / "scene-cuts" / "all_clips_cuts_frame_corrected.csv"  # see METHODS_DECISIONS 2026-10-24
-FEATURE_TILE_DIR = PROJECT_ROOT / "data" / "results"  # <feature>/<clip>_<feature>_tiles_frames.csv
+FEATURE_TILE_DIR = PROJECT_ROOT / "data" / "results"  # <dir>/<clip>_<dir>_tiles_frames.csv
+FEATURE_DIRS = {"saliency": "saliency_map", "motion": "motion_map", "face": "face"}  # tile-center values of blurred maps
 MEANING_DIR = PROJECT_ROOT / "data" / "local_cache"
 MEANING_FINE_PATCH, MEANING_COARSE_PATCH = 240, 479
-SIGMA_FEATURE_FINE = 46.0  # features plotted at patch centers, smoothed, sampled at tile centers (same sigma as gaze)
-SIGMA_FEATURE_COARSE = 92.0  # coarse meaning: kernel scaled to ~2x spacing
+SIGMA_FEATURE_FINE = 46.0  # fine meaning circle map blur (same sigma as gaze)
+SIGMA_FEATURE_COARSE = 92.0  # coarse meaning circle map blur: ~2x the fine sigma
 CANVAS_TO_SOURCE = 1280 / 1920
 
 # Outputs

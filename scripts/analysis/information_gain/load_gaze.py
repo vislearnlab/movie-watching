@@ -1,5 +1,6 @@
 """
-Per participant x segment gaze vectors over the 120 tiles, normalized to sum to 1. Cached as
+Per participant x segment gaze vectors over the 120 tiles, normalized to sum to 1, from the shared per-participant heat
+maps (data/preprocessed/heatmaps, build_heatmaps.py) of participants with >= 2 movies. Cached as
 gaze_<segment_set>.parquet: group, segment_set, video, seg_idx, participant, n_fix, look_ms, tile_000..tile_119.
 
 Usage: python scripts/analysis/information_gain/load_gaze.py
@@ -15,42 +16,40 @@ from segments import segment_table
 
 sys.path.insert(0, str(C.PROJECT_ROOT / "scripts" / "analysis"))
 sys.path.insert(0, str(C.PROJECT_ROOT / "scripts" / "preprocessing" / "stimulus_prep"))
-from gaze_tiles import build_participant_arrays, closed_form_tile_values, eligible_pids, load_video_fixations  # noqa: E402
-from tile_pooling import CENTERS  # noqa: E402
+from staging import FIXATION_CODES, HEATMAP_CODES, stage  # noqa: E402
+from gaze_tiles import eligible_pids, load_video_fixations  # noqa: E402
 
 TILE_COLS = [f"tile_{i:03d}" for i in range(120)]
-CX, CY = CENTERS["center_x"].to_numpy(), CENTERS["center_y"].to_numpy()
 
 
 def load_fixations(clip: str, group: str) -> pd.DataFrame:
+    code = FIXATION_CODES[group]
+    fixation_dir = stage("fixations", group, code)
     if group == "adults":
-        return load_video_fixations(C.FIXATION_DIR, clip, C.FIXATION_PARAM_CODE)
-    fix = pd.concat([pd.read_csv(p) for p in sorted(C.KIDS_FIXATION_DIR.glob(f"*_{clip}_{C.FIXATION_PARAM_CODE}.csv"))],
-                    ignore_index=True)
-    return fix[fix.pid.isin(eligible_pids(C.KIDS_FIXATION_DIR, C.FIXATION_PARAM_CODE))]
+        return load_video_fixations(fixation_dir, clip, code)
+    fix = pd.concat([pd.read_csv(p) for p in sorted(fixation_dir.glob(f"*_{clip}_{code}.csv"))], ignore_index=True)
+    return fix[fix.pid.isin(eligible_pids(fixation_dir, code))]
 
 
 def build(segment_set: str, group: str = C.GROUP) -> pd.DataFrame:
+    hm_code = HEATMAP_CODES[group]
+    hm_dir = stage("heatmaps", group, hm_code)
+    pids = eligible_pids(hm_dir, hm_code)  # one heat map per fixation file, so same participant rule
+    dfs = []
+    for path in sorted(hm_dir.glob(f"*_{hm_code}.csv")):
+        pid, video = path.stem.split("_", 1)[0], path.stem.split("_", 1)[1].rsplit("_", 1)[0]
+        if pid in pids and video in C.CLIPS:
+            dfs.append(pd.read_csv(path).query("segment_set == @segment_set").assign(participant=pid, video=video))
+    df = pd.concat(dfs, ignore_index=True)
     segs = segment_table(segment_set)
-    rows, vecs = [], []
-    for clip in C.CLIPS:
-        fix = load_fixations(clip, group)
-        fix = fix[(fix.endT - fix.startT) <= C.MAX_FIXATION_MS]
-        arrays = build_participant_arrays(fix)
-        for seg in segs[segs.video == clip].itertuples():
-            s_ms, e_ms = seg.seg_start_s * 1000, seg.seg_end_s * 1000
-            for pid, (startT, endT, x, y) in sorted(arrays.items()):
-                overlap = np.minimum(endT, e_ms) - np.maximum(startT, s_ms)
-                n_fix = int((overlap > 0).sum())
-                v = closed_form_tile_values(startT, endT, x, y, s_ms, e_ms, C.SIGMA_PX, CX, CY)
-                total = v.sum()
-                if total <= 0:
-                    continue
-                rows.append(dict(group=group, segment_set=segment_set, video=clip, seg_idx=seg.seg_idx,
-                                 participant=pid, n_fix=n_fix, look_ms=float(overlap.clip(min=0).sum())))
-                vecs.append(v / total)
-    df = pd.DataFrame(rows)
-    return pd.concat([df, pd.DataFrame(np.array(vecs), columns=TILE_COLS)], axis=1)
+    assert set(zip(df.video, df.seg_idx)) <= set(zip(segs.video, segs.seg_idx))
+    total = df[TILE_COLS].sum(axis=1)
+    df = df[total > 0].reset_index(drop=True)
+    vecs = df[TILE_COLS].to_numpy() / total[total > 0].to_numpy()[:, None]
+    meta = df[["video", "seg_idx", "participant", "n_fix", "look_ms"]].assign(group=group, segment_set=segment_set)
+    meta = meta[["group", "segment_set", "video", "seg_idx", "participant", "n_fix", "look_ms"]]
+    return pd.concat([meta, pd.DataFrame(vecs, columns=TILE_COLS)], axis=1).sort_values(
+        ["video", "seg_idx", "participant"], ignore_index=True)
 
 
 def main():

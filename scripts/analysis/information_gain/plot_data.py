@@ -7,6 +7,7 @@ Written once per C.SUBSETS entry (tag suffix "" = all clips, 3 features; "_facec
 Output (data/results/information_gain[/<group>]/):
   plotdata_groups_<tag>.csv  facet_type, facet, n_segments, n_participants, ceiling, ig_<model> + ig_all (bits), shared/unique_* (prop)
   plotdata_units_<tag>.csv   facet_type, facet, unit_type, unit, component, prop
+  plotdata_participants_<tag>.csv  participant, quantity (prop_<model>, shared, unique_*), prop: each participant's mean / group ceiling
   per_segment_<tag>.csv      per-segment ceiling and all-features IG (+ group entropy for cuts)
   curves_<tag>.csv           fitted nonlinearity per held-out clip
 
@@ -89,6 +90,12 @@ def export(df: pd.DataFrame, segment_set: str, out_dir, tag: str, curves: pd.Dat
         groups += g; units += u
     pd.DataFrame(groups).to_csv(out_dir / f"plotdata_groups_{tag}.csv", index=False)
     pd.concat(units, ignore_index=True).to_csv(out_dir / f"plotdata_units_{tag}.csv", index=False)
+    d = df.dropna(subset=[f"ig_{m}" for m in models_of(feats)])
+    pp = unit_partition(d, ["participant"], feats)
+    pp = pp.rename(columns={f"ig_{m}": f"prop_{m}" for m in models_of(feats)})
+    q = [f"prop_{m}" for m in models_of(feats)] + components(feats)
+    pp[q] = pp[q] / group_average(d, "ig_ceiling")
+    pp.melt("participant", q, "quantity", "prop").to_csv(out_dir / f"plotdata_participants_{tag}.csv", index=False)
 
     seg = df.dropna(subset=[f"ig_{feats}"]).groupby(["video", "seg_idx", "block"]).agg(
         ceiling=("ig_ceiling", "mean"), ig_all=(f"ig_{feats}", "mean"), n=("participant", "size")).reset_index()
