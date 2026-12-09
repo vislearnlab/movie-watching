@@ -2056,7 +2056,7 @@ class TobiiInfantController(TobiiController):
         else:
             data_df.to_csv(filename, index=False)
     
-    def collect_lt_with_calibration(self, max_time, min_away, blink_dur=1, calibration_key='c', escape_key='escape', next_key='n', pause_key='space'):
+    def collect_lt_with_calibration(self, max_time, calibration_key='c', escape_key='escape', next_key='n', pause_key='space'):
         """
         Collect looking time but ALSO allow operator-triggered calibration
         by pressing the calibration_key at ANY time for example.
@@ -2064,69 +2064,34 @@ class TobiiInfantController(TobiiController):
         Returns:
             (lt, status)
             lt: float
-            status: "normal", "calibration", "looking_away", "pause", "escape", "next_trial"
+            status: "normal", "calibration", "pause", "escape", "next_trial"
         """
         trial_timer = core.Clock()
-        absence_timer = core.Clock()
-        away_time = []
-
-        looking = True
         trial_timer.reset()
-        absence_timer.reset()
 
         while trial_timer.getTime() <= max_time:
             # check calibration key ANY TIME during the trial
             keys = event.getKeys()
             if calibration_key in keys:
-                lt = trial_timer.getTime() 
-                return round(lt, 3), "calibration", 0.0
+                lt = trial_timer.getTime()
+                return round(lt, 3), "calibration"
             elif escape_key in keys:
                 lt = trial_timer.getTime()
-                return round(lt, 3), "escape", 0.0
+                return round(lt, 3), "escape"
             elif pause_key in keys:
-                lt = trial_timer.getTime() 
-                return round(lt, 3), "pause", 0.0
+                lt = trial_timer.getTime()
+                return round(lt, 3), "pause"
             elif next_key in keys:
-                lt = trial_timer.getTime() 
-                return round(lt, 3), "next_trial", 0.0
-
-            if not self.gaze_data:
-                # No gaze data yet, wait a bit
-                core.wait(0.01)
-                continue
-            gaze_data = self.gaze_data[-1]
-            lv = gaze_data["left_gaze_point_validity"]
-            rv = gaze_data["right_gaze_point_validity"]
-
-            if any((lv, rv)):
-                # valid gaze sample
-                if not looking:
-                    away_dur = absence_timer.getTime()
-                    if away_dur >= min_away:
-                        away_time.append(away_dur)
-                        lt = trial_timer.getTime() 
-                        return round(lt, 3), "looking_away", 0.0
-                    elif away_dur >= blink_dur:
-                        away_time.append(away_dur)
-                looking = True
-                absence_timer.reset()
-
-            else:
-                # missing gaze sample
-                if absence_timer.getTime() >= min_away:
-                    away_dur = absence_timer.getTime()
-                    away_time.append(away_dur)
-                    lt = trial_timer.getTime() 
-                    return round(lt, 3), "looking_away", 0.0
-                looking = False
+                lt = trial_timer.getTime()
+                return round(lt, 3), "next_trial"
 
             # REMOVED: self.win.flip()
             # Let the caller handle flipping so movie can be drawn
             core.wait(0.001)  # Small wait to prevent CPU spinning
 
         # Trial ended normally by time limit
-        lt = trial_timer.getTime()  
-        return round(lt, 3), "normal", round(absence_timer.getTime(), 3)
+        lt = trial_timer.getTime()
+        return round(lt, 3), "normal"
 
 class MockTobiiInfantController(TobiiInfantController):
     """Mock infant controller that mimics the real TobiiInfantController API"""

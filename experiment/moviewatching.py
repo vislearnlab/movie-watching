@@ -709,7 +709,6 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
         playback_start_time = time.time()
         accumulated_pause_time = 0
         total_lt = 0
-        absent_lt = 0
         while True:
             # Calculate actual remaining time
             current_time = time.time()
@@ -724,19 +723,12 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
             
             check_interval = min(0.033, remaining_time)
             try:
-                lt, event_type, curr_absent_lt = controller.collect_lt_with_calibration(check_interval, config_data['trial_config']['away_time'])
+                lt, event_type = controller.collect_lt_with_calibration(check_interval)
             except Exception as e:
                 log_exception(logger, e, f"collecting looking time for trial {trial_id}")
                 break
-            
-            # subtracting 0.01 to allow for some noisiness/latency in window flipping
-            if curr_absent_lt >= check_interval - 0.01:
-                absent_lt += curr_absent_lt
-                if absent_lt >= config_data['trial_config']['away_time']:
-                    event_type = "looking_away"
-            else:
-                absent_lt = 0
-            total_lt += lt        
+
+            total_lt += lt
             if event_type in ("pause", "escape"):
                 current_playback_time = time.time()
                 elapsed_playback = current_playback_time - playback_start_time - accumulated_pause_time
@@ -782,7 +774,7 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
                 logger.info(f"Trial {trial_id} resumed after {round(pause_duration,3)}s pause")
                 
             elif event_type != "normal":
-                # Trial ended for another reason (looking_away, calibration, escape, or normal)
+                # Trial ended for another reason (calibration, escape, or next trial)
                 break
                 
         total_lt = round(elapsed_playback, 3)
@@ -790,9 +782,6 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
         if event_type == "calibration":
             controller.record_event(f"Trial_{trial_id}_LookingTime_{total_lt}_Forced_Recalibration_Key_Press")
             logger.info(f"Trial {trial_id} ended: forced recalibration (LT: {total_lt}s)")
-        elif event_type == "looking_away":
-            controller.record_event(f"Trial_{trial_id}_LookingTime_{total_lt}_Looked_Away")
-            logger.info(f"Trial {trial_id} ended: looked away (LT: {total_lt}s)")
         elif event_type == "next_trial":
             controller.record_event(f"Trial_{trial_id}_LookingTime_{total_lt}_Ended_Trial")
             logger.info(f"Trial {trial_id} ended: next trial key (LT: {total_lt}s)")
@@ -820,26 +809,7 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
         core.wait(0.05)
                     
         if event_type != "normal":
-            if event_type == "looking_away":
-                controller.display_text("Press 'c' to recalibrate, or press 'p' (or wait 5s) to proceed.", duration=0)
-                start_wait = time.time()
-                key = None
-                
-                while time.time() - start_wait < 5:
-                    keys = event.getKeys(keyList=['c', 'p'])
-                    if keys:
-                        key = keys[0]
-                        break
-                    core.wait(0.01)
-                    
-                if key == 'c':
-                    controller.record_event(f"Trial_{trial_id}_Forced_Recalibation_Looked_Away")
-                    logger.info(f"User requested recalibration after looking away in trial {trial_id}")
-                    try:
-                        calibration_routine(controller, CALIPOINTS, CALISTIMS, CALIB_SOUND, VALID_SOUND, calib_event=f"lb_forced_validation_{trial['total_trial_index']}", mode="later", shuffle_points=shuffle_points, baby_experiment=baby_experiment)
-                    except Exception as e:
-                        log_exception(logger, e, f"forced calibration after trial {trial_id}")
-            elif event_type == "calibration":
+            if event_type == "calibration":
                 try:
                     calibration_routine(controller, CALIPOINTS, CALISTIMS, CALIB_SOUND, VALID_SOUND, calib_event=f"key_forced_validation_trial{trial['total_trial_index']}", mode="later", shuffle_points=shuffle_points, baby_experiment=baby_experiment)
                 except Exception as e:

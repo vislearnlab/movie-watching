@@ -13,7 +13,6 @@ general_validation:
   max_bad_points_baby: 2
 trial_config:
   max_time: 60
-  away_time: 20
 reuse_session:
   time_delta_hours: 1
 display:
