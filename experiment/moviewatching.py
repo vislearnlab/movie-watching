@@ -514,7 +514,7 @@ def run_experiment(Sub, debug=False, mock=False, shuffle_points=True, baby_exper
         grabber.setAutoDraw(True)
         grabber.play()
         controller.show_status()
-        controller.eyetracker.set_gaze_output_frequency(250)
+        controller.eyetracker.set_gaze_output_frequency(120)
         grabber.setAutoDraw(False)
         grabber.stop()
     except Exception as e:
