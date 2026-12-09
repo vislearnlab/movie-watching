@@ -1,9 +1,28 @@
 ---
 title: "VSS 2026 analyses"
-output: html_notebook
+output:
+  html_notebook:
+    toc: true
+    toc_float: true
+  html_document:
+    toc: true
+    toc_float: true
 ---
 
 Analyses reported in the VSS 2026 abstract. All inputs are in `data/preprocessed/vss2026/` (see its README).
+
+## Where each abstract result comes from {#abstract-map}
+
+| # | Abstract result | Section | Output to read |
+|---|---|---|---|
+| R1 | Overall IG from semantics + salience + motion did not differ between children and adults | [Kids vs adults on overall IG](#overall-ig) | `anova(m_all3)`: `group` row; `kids - adults` contrast |
+| R2 | Group × unique feature interaction, F(2, 81.8) = 10.45, p < .001 | [Unique parts (b)](#unique-parts) | `unique_parts$anova`: `group:model` row |
+| R3 | Unique semantics explained less of children's gaze than adults', t(92.4) = −2.98, p = .007 (Holm) | [Unique parts (b)](#unique-parts) | `unique_parts$kids_vs_adults`: `unique semantics` row |
+| R4 | Unique motion explained more of children's gaze, t(96.2) = 4.62, p < .001 (Holm) | [Unique parts (b)](#unique-parts) | `unique_parts$kids_vs_adults`: `unique motion` row |
+| R5 | Within children, gaze more adult-like on segments with more unique semantics (β = .18, t(13.9) = 3.39, p = .004) and less adult-like with more unique salience (β = −.22, t(9.3) = −4.04, p = .003) | [Within-kid mixed model](#kids-within-lmm) | `lmm_part` table: `unique semantics` and `unique salience` rows |
+
+Each mapped section also has an **Abstract R#** note just above the chunk that produces that result. Other sections (single
+features, the shared part, per-kid ρ, figures) support the abstract but aren't quoted in it.
 
 ```{r setup, message = FALSE}
 library(dplyr)
@@ -22,7 +41,9 @@ pf <- function(p) ifelse(p < .001, "p < .001", paste("p =", sub("^0", "", sprint
 th <- theme_classic(base_size = 12) + theme(plot.caption = element_text(hjust = 0, size = 8, colour = "grey30"))
 ```
 
-## Kids vs adults on overall IG (all three features)
+## Kids vs adults on overall IG (all three features) {#overall-ig}
+
+> **Abstract R1** — no group difference in overall IG: `group` row of `anova(m_all3)` and the `kids - adults` contrast.
 
 All-three model per participant × segment = shared + unique semantics + unique salience + unique motion (exact, by the
 partition). Cuts segments, each group's own. `ig_bits ~ group + (1 | participant) + (1 | video)`.
@@ -66,7 +87,11 @@ single <- fit_2x3(c("semantics", "salience", "motion"))
 single
 ```
 
-### b) Unique semantics, unique salience, unique motion
+### b) Unique semantics, unique salience, unique motion {#unique-parts}
+
+> **Abstract R2** — group × unique feature interaction: `$anova`, `group:model` row.<br>
+> **Abstract R3, R4** — kids − adults on unique semantics (less) and unique motion (more), Holm-corrected:
+> `$kids_vs_adults`, `unique semantics` and `unique motion` rows.
 
 ```{r unique-parts}
 unique_parts <- fit_2x3(c("unique semantics", "unique salience", "unique motion"))
@@ -150,8 +175,13 @@ rho_plot |> ggplot(aes(model, rho, colour = model)) + geom_hline(yintercept = 0,
        caption = "Dots = children: Spearman ρ across their cuts segments. Black = mean ± 95% CI.") + th
 ```
 
+### Within-kid mixed model {#kids-within-lmm}
+
 Same question as a mixed model on the cells, similarity and part z-scored:
 `z_sim ~ z_part + (1 + z_part | participant) + (1 + z_part | video)`.
+
+> **Abstract R5** — within children, similarity to adults vs unique semantics (positive β) and unique salience
+> (negative β): `Estimate`, `df`, `t value`, `Pr(>|t|)` in the `unique semantics` and `unique salience` rows.
 
 ```{r kids-within-lmm}
 z <- function(x) (x - mean(x)) / sd(x)
