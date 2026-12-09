@@ -1,0 +1,164 @@
+---
+title: "VSS 2026 analyses"
+output: html_notebook
+---
+
+Analyses reported in the VSS 2026 abstract. All inputs are in `data/preprocessed/vss2026/` (see its README).
+
+```{r setup, message = FALSE}
+library(dplyr)
+library(readr)
+library(lmerTest)
+library(emmeans)
+library(ggplot2)
+library(here)
+
+emm_options(lmer.df = "satterthwaite", lmerTest.limit = Inf)  # same df method as the F tests
+ig <- read_csv(here("data", "preprocessed", "vss2026", "ig_bysegment.csv"), show_col_types = FALSE) |>
+  mutate(group = factor(group, c("adults", "kids")))
+
+PART_COLORS <- c(shared = "grey55", "unique salience" = "#1e4c7c", "unique motion" = "#357a76", "unique semantics" = "#f09937")  # slide colors
+pf <- function(p) ifelse(p < .001, "p < .001", paste("p =", sub("^0", "", sprintf("%.3f", p))))
+th <- theme_classic(base_size = 12) + theme(plot.caption = element_text(hjust = 0, size = 8, colour = "grey30"))
+```
+
+## Kids vs adults on overall IG (all three features)
+
+All-three model per participant × segment = shared + unique semantics + unique salience + unique motion (exact, by the
+partition). Cuts segments, each group's own. `ig_bits ~ group + (1 | participant) + (1 | video)`.
+
+```{r all-three}
+all3 <- ig |>
+  filter(segment_set == "cuts", model %in% c("shared", "unique semantics", "unique salience", "unique motion")) |>
+  group_by(group, participant, video, seg_idx) |>
+  summarise(ig_bits = sum(ig_bits), .groups = "drop")
+all3 |> group_by(group, participant) |> summarise(ig_bits = mean(ig_bits), .groups = "drop") |>
+  group_by(group) |> summarise(participants = n(), mean_bits = mean(ig_bits))
+m_all3 <- lmer(ig_bits ~ group + (1 | participant) + (1 | video), data = all3, contrasts = list(group = "contr.sum"))
+anova(m_all3)
+summary(pairs(emmeans(m_all3, ~ group), reverse = TRUE))
+```
+
+## Kids vs adults by model (2 × 3)
+
+Information gain in bits, one row per participant × segment × model. Cuts segments, each group's own (all-three-negative
+segments already dropped in the CSV). Mixed model on the cells, both factors sum-coded:
+`ig_bits ~ group * model + (1 + model | participant) + (1 + model | video)`. Type III F tests (Satterthwaite), then
+kids − adults per model, Holm-corrected.
+
+```{r fit-function}
+fit_2x3 <- function(models) {
+  d <- ig |> filter(segment_set == "cuts", model %in% models) |> mutate(model = factor(model, models))
+  m <- lmer(ig_bits ~ group * model + (1 + model | participant) + (1 + model | video), data = d,
+            contrasts = list(group = "contr.sum", model = "contr.sum"), control = lmerControl(optimizer = "bobyqa"))
+  list(n = d |> group_by(group) |> summarise(participants = n_distinct(participant), segments = n_distinct(paste(video, seg_idx))),
+       means = d |> group_by(group, participant, model) |> summarise(ig_bits = mean(ig_bits), .groups = "drop") |>
+         group_by(model, group) |> summarise(mean_bits = mean(ig_bits), .groups = "drop"),
+       anova = anova(m),
+       kids_vs_adults = summary(pairs(emmeans(m, ~ group | model), reverse = TRUE), adjust = "holm", by = NULL, infer = TRUE))
+}
+```
+
+### a) Semantics, salience, motion
+
+```{r single-features}
+single <- fit_2x3(c("semantics", "salience", "motion"))
+single
+```
+
+### b) Unique semantics, unique salience, unique motion
+
+```{r unique-parts}
+unique_parts <- fit_2x3(c("unique semantics", "unique salience", "unique motion"))
+unique_parts
+```
+
+### Figure: partition of the all-three model by group
+
+Shared + the three unique parts per group. Uniques: the Holm-corrected kids − adults tests above. Shared, tested on its
+own with the all-three model's specification: `ig_bits ~ group + (1 | participant) + (1 | video)`.
+
+```{r fig-partition, fig.width = 7.5, fig.height = 5.5}
+part_order <- c("shared", "unique salience", "unique motion", "unique semantics")
+m_shared <- lmer(ig_bits ~ group + (1 | participant) + (1 | video), data = ig |> filter(segment_set == "cuts", model == "shared"),
+                 contrasts = list(group = "contr.sum"))
+shared_test <- summary(pairs(emmeans(m_shared, ~ group), reverse = TRUE)) |> as.data.frame() |> mutate(model = "shared")
+shared_test
+bars <- ig |> filter(segment_set == "cuts", model %in% part_order) |>
+  group_by(group, participant, model) |> summarise(ig_bits = mean(ig_bits), .groups = "drop") |>
+  group_by(group, model) |> summarise(m = mean(ig_bits), se = sd(ig_bits) / sqrt(n()), n = n(), .groups = "drop") |>
+  mutate(model = factor(model, part_order), group = factor(sprintf("%s (N = %d)", ifelse(group == "kids", "children", "adults"), n)))
+tests <- bind_rows(shared_test, as.data.frame(unique_parts$kids_vs_adults) |> mutate(model = as.character(model))) |>
+  mutate(model = factor(model, part_order), lab = sprintf("t(%.1f) = %.2f\n%s", df, t.ratio, pf(p.value))) |>
+  left_join(bars |> group_by(model) |> summarise(y = max(pmax(m + se, 0)) + 0.012), by = "model")
+fi <- unique_parts$anova["group:model", ]
+ggplot(bars, aes(model, m, fill = model, alpha = group, group = group)) +
+  geom_col(position = position_dodge(0.8), width = 0.75, colour = "black", linewidth = 0.2) +
+  geom_errorbar(aes(ymin = m - se, ymax = m + se), position = position_dodge(0.8), width = 0.2, alpha = 1) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_segment(data = tests, aes(x = as.numeric(model) - 0.2, xend = as.numeric(model) + 0.2, y = y, yend = y), inherit.aes = FALSE) +
+  geom_text(data = tests, aes(x = model, y = y, label = lab), inherit.aes = FALSE, vjust = -0.2, size = 3.2, lineheight = 0.9) +
+  scale_fill_manual(values = PART_COLORS, guide = "none") + scale_alpha_manual(values = c(1, 0.45), name = NULL) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.15))) +
+  labs(x = NULL, y = "IG (bits)",
+       subtitle = sprintf("Unique parts, group × feature: F(%d, %.1f) = %.2f, %s", fi$NumDF, fi$DenDF, fi$`F value`, pf(fi$`Pr(>F)`)),
+       caption = "Bars = mean ± SE across participants (mean over each participant's cuts segments). Solid = adults, light = children.") +
+  th + theme(legend.position = "top")
+```
+
+### Figure: kids − adults on each unique part
+
+```{r fig-unique-diff, fig.width = 7, fig.height = 3.8}
+as.data.frame(unique_parts$kids_vs_adults) |>
+  mutate(model = factor(model, rev(part_order[-1])), lab = sprintf("t(%.1f) = %.2f, %s", df, t.ratio, pf(p.value))) |>
+  ggplot(aes(estimate, model, colour = model)) + geom_vline(xintercept = 0, linetype = 2) +
+  geom_errorbar(aes(xmin = lower.CL, xmax = upper.CL), width = 0.15, linewidth = 0.8, orientation = "y") + geom_point(size = 3) +
+  geom_text(aes(label = lab), nudge_y = 0.3, size = 3.3, colour = "black") +
+  scale_colour_manual(values = PART_COLORS, guide = "none") +
+  labs(x = "children − adults, unique IG (bits)", y = NULL,
+       caption = "p values Holm-corrected, 95% CIs Bonferroni-adjusted, across the 3 features.") + th
+```
+
+## Kids: similarity to adults vs the parts of the all-three model
+
+Kid-to-adult gaze similarity (kid map vs the mean adult map) joined to kid IG in bits, per kid × segment, cuts.
+Per kid: Spearman ρ across their segments between similarity and each part; Fisher z tested against 0.
+
+```{r kids-within}
+parts <- c("shared", "unique semantics", "unique salience", "unique motion")
+sim <- read_csv(here("data", "preprocessed", "vss2026", "gaze_similarity_bysegment.csv"), show_col_types = FALSE) |>
+  filter(segment_set == "cuts", group == "kids")
+cells <- ig |> filter(segment_set == "cuts", group == "kids", model %in% parts) |>
+  inner_join(sim, by = c("group", "participant", "video", "segment_set", "seg_idx"))
+rho <- cells |> group_by(participant, model) |>
+  summarise(rho = cor(similarity, ig_bits, method = "spearman"), segments = n(), .groups = "drop") |>
+  mutate(z = atanh(rho))
+rho |> group_by(model) |>
+  summarise(kids = n(), mean_rho = mean(rho), positive = sum(rho > 0), t = t.test(z)$statistic,
+            df = t.test(z)$parameter, p = t.test(z)$p.value)
+```
+
+### Figure: within-kid ρ
+
+```{r fig-kids-rho, fig.width = 7, fig.height = 5}
+rho_plot <- rho |> mutate(model = factor(model, part_order))
+rho_plot |> ggplot(aes(model, rho, colour = model)) + geom_hline(yintercept = 0, linetype = 2) +
+  geom_jitter(width = 0.12, height = 0, alpha = 0.6, size = 2) +
+  stat_summary(fun.data = mean_cl_normal, colour = "black", size = 0.6, linewidth = 0.9) +
+  scale_colour_manual(values = PART_COLORS, guide = "none") +
+  labs(x = NULL, y = "within-child ρ (similarity to adults ~ IG part)",
+       caption = "Dots = children: Spearman ρ across their cuts segments. Black = mean ± 95% CI.") + th
+```
+
+Same question as a mixed model on the cells, similarity and part z-scored:
+`z_sim ~ z_part + (1 + z_part | participant) + (1 + z_part | video)`.
+
+```{r kids-within-lmm}
+z <- function(x) (x - mean(x)) / sd(x)
+lmm_part <- function(p) {
+  d <- cells |> filter(model == p) |> mutate(z_sim = z(similarity), z_part = z(ig_bits))
+  m <- lmer(z_sim ~ z_part + (1 + z_part | participant) + (1 + z_part | video), data = d, control = lmerControl(optimizer = "bobyqa"))
+  coef(summary(m))["z_part", ]
+}
+sapply(setNames(parts, parts), lmm_part) |> t()
+```

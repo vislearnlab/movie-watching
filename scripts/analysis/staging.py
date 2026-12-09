@@ -12,6 +12,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FIXATION_CODES = {"adults": "f329476c", "kids": "adaaf833", "infants": "3c91b8ca"}  # i2mc_fixations.py, per group (METHODS 2026-12-04)
 HEATMAP_CODES = {"adults": "35dfef47", "kids": "77cfeb90"}  # build_heatmaps.py on FIXATION_CODES
+HEATMAP_CUMULATIVE_CODES = {"adults": "6e81f5a2", "kids": "7effd365"}  # build_heatmaps_cumulative.py, step 0.5 s
 PREPROCESSED_DIR = PROJECT_ROOT / "data" / "preprocessed"
 TMP_ROOT = PROJECT_ROOT / "data" / "local_cache" / "tmp"
 
