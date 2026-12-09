@@ -21,6 +21,7 @@ Analyses reported in the VSS 2026 abstract. All inputs are in `data/preprocessed
 | R4 | Unique motion explained more of children's gaze, t(96.2) = 4.62, p < .001 (Holm) | [Unique parts (b)](#unique-parts) | `unique_parts$kids_vs_adults`: `unique motion` row |
 | R5 | Within children, gaze more adult-like on segments with more unique semantics (β = .18, t(13.9) = 3.39, p = .004) and less adult-like with more unique salience (β = −.22, t(9.3) = −4.04, p = .003) | [Within-kid mixed model](#kids-within-lmm) | `lmm_part` table: `unique semantics` and `unique salience` rows |
 
+The full abstract paragraph, with every number filled in from the models, is at [Abstract text (generated)](#abstract-text).
 Each mapped section also has an **Abstract R#** note just above the chunk that produces that result. Other sections (single
 features, the shared part, per-kid ρ, figures) support the abstract but aren't quoted in it.
 
@@ -32,6 +33,10 @@ library(emmeans)
 library(ggplot2)
 library(here)
 
+```
+
+
+```{R}
 emm_options(lmer.df = "satterthwaite", lmerTest.limit = Inf)  # same df method as the F tests
 ig <- read_csv(here("data", "preprocessed", "vss2026", "ig_bysegment.csv"), show_col_types = FALSE) |>
   mutate(group = factor(group, c("adults", "kids")))
@@ -55,8 +60,20 @@ all3 <- ig |>
   summarise(ig_bits = sum(ig_bits), .groups = "drop")
 all3 |> group_by(group, participant) |> summarise(ig_bits = mean(ig_bits), .groups = "drop") |>
   group_by(group) |> summarise(participants = n(), mean_bits = mean(ig_bits))
+```
+
+```{r}
 m_all3 <- lmer(ig_bits ~ group + (1 | participant) + (1 | video), data = all3, contrasts = list(group = "contr.sum"))
+```
+
+```{r}
+library(lmerTest)
+summary(m_all3)
+```
+
+```{r}
 anova(m_all3)
+
 summary(pairs(emmeans(m_all3, ~ group), reverse = TRUE))
 ```
 
@@ -70,11 +87,13 @@ kids − adults per model, Holm-corrected.
 ```{r fit-function}
 fit_2x3 <- function(models) {
   d <- ig |> filter(segment_set == "cuts", model %in% models) |> mutate(model = factor(model, models))
-  m <- lmer(ig_bits ~ group * model + (1 + model | participant) + (1 + model | video), data = d,
-            contrasts = list(group = "contr.sum", model = "contr.sum"), control = lmerControl(optimizer = "bobyqa"))
+  
+  m <- lmer(ig_bits ~ group * model + (1 + model | participant) + (1 + model | video), data = d, contrasts = list(group = "contr.sum", model = "contr.sum"), control = lmerControl(optimizer = "bobyqa"))
+  
   list(n = d |> group_by(group) |> summarise(participants = n_distinct(participant), segments = n_distinct(paste(video, seg_idx))),
        means = d |> group_by(group, participant, model) |> summarise(ig_bits = mean(ig_bits), .groups = "drop") |>
          group_by(model, group) |> summarise(mean_bits = mean(ig_bits), .groups = "drop"),
+       
        anova = anova(m),
        kids_vs_adults = summary(pairs(emmeans(m, ~ group | model), reverse = TRUE), adjust = "holm", by = NULL, infer = TRUE))
 }
@@ -190,5 +209,31 @@ lmm_part <- function(p) {
   m <- lmer(z_sim ~ z_part + (1 + z_part | participant) + (1 + z_part | video), data = d, control = lmerControl(optimizer = "bobyqa"))
   coef(summary(m))["z_part", ]
 }
-sapply(setNames(parts, parts), lmm_part) |> t()
+lmm <- sapply(setNames(parts, parts), lmm_part) |> t()
+lmm
 ```
+
+## Abstract text (generated) {#abstract-text}
+
+Every statistic below is pulled from the objects above with inline R, so re-rendering updates the text. Copy from the
+rendered HTML, not from this source.
+
+```{r abstract-helpers, include = FALSE}
+# Leading zero dropped (APA): .18, -.22
+nz <- function(x, digits = 2) sub("^(-?)0\\.", "\\1.", sprintf(paste0("%.", digits, "f"), x))
+f_stat <- function(row) sprintf("F(%d, %.1f) = %.2f, %s", row$NumDF, row$DenDF, row$`F value`, pf(row$`Pr(>F)`))
+t_holm <- function(m) { r <- as.data.frame(unique_parts$kids_vs_adults) |> filter(model == m)
+  sprintf("t(%.1f) = %.2f, %s", r$df, r$t.ratio, pf(r$p.value)) }
+t_lmm <- function(p) { r <- lmm[p, ]
+  sprintf("%s, t(%.1f) = %.2f, %s", nz(r[["Estimate"]]), r[["df"]], r[["t value"]], pf(r[["Pr(>|t|)"]])) }
+all3_row <- as.data.frame(anova(m_all3))["group", ]
+```
+
+We found that overall information gain from the combination of semantics, salience, and motion did not differ between
+children and adults (`r f_stat(all3_row)`). However, adults vs. children differed in which features uniquely guided
+their gaze (linear mixed-effect model, significant group x unique feature interaction, `r f_stat(as.data.frame(unique_parts$anova)["group:model", ])`).
+Specifically, unique semantic information explained less of children's gaze than adults' (`r t_holm("unique semantics")`,
+corrected), whereas unique motion explained more (`r t_holm("unique motion")`). Within individual children, gaze was
+more adult-like on segments where semantics carried more unique information (β = `r t_lmm("unique semantics")`) and less
+similar to the adult group on segments where salience carried more unique information (β = `r t_lmm("unique salience")`).
+
